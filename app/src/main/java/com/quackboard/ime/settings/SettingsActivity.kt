@@ -15,6 +15,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -29,6 +30,9 @@ import com.quackboard.ime.clipboard.ClipboardRepository
 import com.quackboard.ime.model.ClipboardResetPolicy
 import com.quackboard.ime.model.KeyboardTheme
 import com.quackboard.ime.model.SpacebarGestureMode
+import com.quackboard.ime.update.GitHubUpdater
+import com.quackboard.ime.update.UpdateCheckResult
+import com.quackboard.ime.update.UpdateInfo
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -55,6 +59,17 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var heightBadge: TextView
     private lateinit var heightSeek: SeekBar
     private lateinit var clipResetBtn: TextView
+
+    // Updates UI
+    private lateinit var updateStatusText: TextView
+    private lateinit var updateActionBtn: TextView
+    private lateinit var updateProgressBar: ProgressBar
+    private lateinit var swAutoCheckUpdates: SwitchMaterial
+    private lateinit var swAutoDownloadUpdates: SwitchMaterial
+    private lateinit var chipChannelStable: TextView
+    private lateinit var chipChannelBeta: TextView
+    private var pendingUpdate: UpdateInfo? = null
+    private var isDownloadingUpdate = false
 
     private val policyChips = LinkedHashMap<ClipboardResetPolicy, TextView>()
     private val spaceChips = LinkedHashMap<SpacebarGestureMode, TextView>()
@@ -111,9 +126,16 @@ class SettingsActivity : AppCompatActivity() {
         // 6. Gestures
         root.addView(buildGesturesCard())
 
+        // 7. GitHub Updates & Auto-Update
+        root.addView(buildUpdatesCard())
+
         scroll.addView(root)
         setContentView(scroll)
         syncUiFromPrefs()
+
+        if (prefs.autoCheckUpdates) {
+            runUpdateCheck(silent = true)
+        }
     }
 
     override fun onResume() {
@@ -473,6 +495,156 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildUpdatesCard(): LinearLayout {
+        return makeCard(R.drawable.ic_update, "GitHub Updates") { card ->
+            val currentVer = GitHubUpdater.getInstalledVersionName(this)
+            updateStatusText = TextView(this).apply {
+                text = "Installed: v$currentVer"
+                setTextColor(textPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(bgCardElevated)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
+            }
+            card.addView(updateStatusText)
+
+            updateProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = 0
+                progressTintList = ColorStateList.valueOf(accent)
+                visibility = View.GONE
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(8)
+                ).apply { bottomMargin = dp(10) }
+            }
+            card.addView(updateProgressBar)
+
+            updateActionBtn = makePillButton("Check for Updates", filled = true) {
+                val info = pendingUpdate
+                if (info != null && !isDownloadingUpdate) {
+                    startDownloadAndInstall(info)
+                } else if (!isDownloadingUpdate) {
+                    runUpdateCheck(silent = false)
+                }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(42)
+                ).apply { bottomMargin = dp(12) }
+            }
+            card.addView(updateActionBtn)
+
+            card.addView(TextView(this).apply {
+                text = "Update Channel"
+                setTextColor(textSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(0, dp(2), 0, dp(8))
+            })
+
+            val channelRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
+            }
+            chipChannelStable = makeSelectableChip("Stable Releases") {
+                prefs.updateChannelBeta = false
+                pendingUpdate = null
+                syncUiFromPrefs()
+                runUpdateCheck(silent = false)
+            }
+            chipChannelBeta = makeSelectableChip("Beta Pre-Releases") {
+                prefs.updateChannelBeta = true
+                pendingUpdate = null
+                syncUiFromPrefs()
+                runUpdateCheck(silent = false)
+            }
+            channelRow.addView(chipChannelStable)
+            channelRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(8), 1) })
+            channelRow.addView(chipChannelBeta)
+            card.addView(channelRow)
+
+            card.addView(makeDivider())
+            swAutoCheckUpdates = addSwitchRow(card, "Auto-Check on App Open", "Automatically checks GitHub Releases when opening QuackBoard") {
+                prefs.autoCheckUpdates = it
+            }
+            card.addView(makeDivider())
+            swAutoDownloadUpdates = addSwitchRow(card, "Auto-Download & Install", "Automatically downloads new APKs and opens the installer when found") {
+                prefs.autoDownloadUpdates = it
+            }
+        }
+    }
+
+    private fun runUpdateCheck(silent: Boolean) {
+        if (isDownloadingUpdate) return
+        val currentVer = GitHubUpdater.getInstalledVersionName(this)
+        updateStatusText.text = "Checking GitHub Releases..."
+        updateActionBtn.text = "Checking..."
+
+        GitHubUpdater.checkForUpdate(this, includeBeta = prefs.updateChannelBeta) { result ->
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    pendingUpdate = result.info
+                    val sizeMb = String.format("%.1f MB", result.info.sizeBytes / (1024f * 1024f))
+                    updateStatusText.text = "Update available: ${result.info.assetName} ($sizeMb)"
+                    updateActionBtn.text = "Download & Install Update"
+                    if (prefs.autoDownloadUpdates) {
+                        startDownloadAndInstall(result.info)
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    pendingUpdate = null
+                    updateStatusText.text = "Up to date (v$currentVer)"
+                    updateActionBtn.text = "Check for Updates"
+                    if (!silent) {
+                        Toast.makeText(this, "QuackBoard is up to date", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    updateStatusText.text = "Installed: v$currentVer • ${result.message}"
+                    updateActionBtn.text = "Retry Update Check"
+                }
+            }
+        }
+    }
+
+    private fun startDownloadAndInstall(info: UpdateInfo) {
+        isDownloadingUpdate = true
+        updateProgressBar.visibility = View.VISIBLE
+        updateProgressBar.progress = 0
+        updateActionBtn.text = "Downloading 0%..."
+        updateStatusText.text = "Downloading ${info.assetName}..."
+
+        GitHubUpdater.downloadAndInstall(
+            context = this,
+            info = info,
+            onProgress = { pct ->
+                updateProgressBar.progress = pct
+                updateActionBtn.text = "Downloading $pct%..."
+            },
+            onError = { msg ->
+                isDownloadingUpdate = false
+                updateProgressBar.visibility = View.GONE
+                updateStatusText.text = msg
+                updateActionBtn.text = "Download & Install Update"
+            },
+            onInstallLaunched = {
+                isDownloadingUpdate = false
+                updateProgressBar.visibility = View.GONE
+                updateStatusText.text = "Installer opened for ${info.assetName}"
+                updateActionBtn.text = "Install Update Again"
+            }
+        )
+    }
+
     private fun syncUiFromPrefs() {
         if (!this::swAutofill.isInitialized) return
         isSyncingUi = true
@@ -510,6 +682,12 @@ class SettingsActivity : AppCompatActivity() {
 
             val clipCount = clipboardRepo.getItems().size
             clipResetBtn.text = if (clipCount > 0) "Reset Clipboard ($clipCount saved)" else "Reset Clipboard Now"
+
+            swAutoCheckUpdates.isChecked = prefs.autoCheckUpdates
+            swAutoDownloadUpdates.isChecked = prefs.autoDownloadUpdates
+            styleChip(chipChannelStable, !prefs.updateChannelBeta)
+            styleChip(chipChannelBeta, prefs.updateChannelBeta)
+
             updateSetupStatus()
         } finally {
             isSyncingUi = false

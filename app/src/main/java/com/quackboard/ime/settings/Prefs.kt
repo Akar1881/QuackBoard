@@ -8,8 +8,9 @@ import com.quackboard.ime.model.KeyboardTheme
 import com.quackboard.ime.model.SpacebarGestureMode
 
 class Prefs(context: Context) {
+    private val appContext = context.applicationContext
     private val sp: SharedPreferences =
-        context.applicationContext.getSharedPreferences("quackboard_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("quackboard_prefs", Context.MODE_PRIVATE)
 
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         sp.registerOnSharedPreferenceChangeListener(listener)
@@ -92,4 +93,16 @@ class Prefs(context: Context) {
     var backspaceSwipeDeleteWord: Boolean
         get() = sp.getBoolean("backspace_swipe_delete_word", true)
         set(value) = sp.edit().putBoolean("backspace_swipe_delete_word", value).apply()
+
+    var updateChannelBeta: Boolean
+        get() = sp.getBoolean("update_channel_beta", appContext.packageName.endsWith(".beta"))
+        set(value) = sp.edit().putBoolean("update_channel_beta", value).apply()
+
+    var autoCheckUpdates: Boolean
+        get() = sp.getBoolean("auto_check_updates", true)
+        set(value) = sp.edit().putBoolean("auto_check_updates", value).apply()
+
+    var autoDownloadUpdates: Boolean
+        get() = sp.getBoolean("auto_download_updates", false)
+        set(value) = sp.edit().putBoolean("auto_download_updates", value).apply()
 }
