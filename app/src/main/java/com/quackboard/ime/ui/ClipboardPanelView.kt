@@ -6,10 +6,14 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.quackboard.ime.R
 import com.quackboard.ime.clipboard.ClipItem
 import com.quackboard.ime.clipboard.ClipboardRepository
 import com.quackboard.ime.model.ClipboardResetPolicy
@@ -17,8 +21,8 @@ import com.quackboard.ime.model.KeyboardTheme
 import com.quackboard.ime.settings.Prefs
 
 /**
- * Gboard-style 2-column Clipboard panel with configurable retention schedule:
- * Manual reset only / On reboot / Every day / Every month / Every year.
+ * Gboard-style 2-column Clipboard panel with monochrome Material vector icons
+ * and configurable retention schedule (Manual / On Reboot / Daily / Monthly / Yearly).
  */
 class ClipboardPanelView(
     context: Context,
@@ -38,7 +42,7 @@ class ClipboardPanelView(
     private val header: LinearLayout
     private val policyChip: TextView
     private val clearBtn: TextView
-    private val closeBtn: TextView
+    private val closeBtn: ImageView
     private val emptyLabel: TextView
     private val recyclerView: RecyclerView
     private val adapter = ClipAdapter()
@@ -54,10 +58,9 @@ class ClipboardPanelView(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(42))
         }
 
-        closeBtn = TextView(context).apply {
-            text = "←"
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        closeBtn = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             layoutParams = LayoutParams(dp(34), dp(34))
             setOnClickListener { listener?.onCloseClipboard() }
         }
@@ -77,7 +80,7 @@ class ClipboardPanelView(
             text = "Reset"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(30))
             setOnClickListener {
                 repository.resetAllManual()
@@ -116,7 +119,7 @@ class ClipboardPanelView(
     fun applyTheme(newTheme: KeyboardTheme) {
         theme = newTheme
         setBackgroundColor(theme.keyboardBg)
-        closeBtn.setTextColor(theme.keyText)
+        closeBtn.setImageDrawable(tintedDrawable(R.drawable.ic_back, theme.keyText))
         emptyLabel.setTextColor(theme.hintText)
 
         policyChip.setTextColor(theme.accentColor)
@@ -134,7 +137,7 @@ class ClipboardPanelView(
     }
 
     fun refresh() {
-        policyChip.text = "Reset: ${prefs.clipboardResetPolicy.label} ▾"
+        policyChip.text = "Reset: ${prefs.clipboardResetPolicy.label}"
         val items = repository.getItems()
         if (items.isEmpty()) {
             emptyLabel.visibility = VISIBLE
@@ -153,6 +156,9 @@ class ClipboardPanelView(
         refresh()
     }
 
+    private fun tintedDrawable(@DrawableRes resId: Int, color: Int) =
+        ContextCompat.getDrawable(context, resId)?.mutate()?.apply { setTint(color) }
+
     private inner class ClipAdapter : RecyclerView.Adapter<ClipAdapter.VH>() {
         private var items: List<ClipItem> = emptyList()
 
@@ -164,14 +170,14 @@ class ClipboardPanelView(
         inner class VH(
             val container: LinearLayout,
             val textView: TextView,
-            val pinBtn: TextView,
-            val delBtn: TextView
+            val pinBtn: ImageView,
+            val delBtn: ImageView
         ) : RecyclerView.ViewHolder(container)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val card = LinearLayout(parent.context).apply {
                 orientation = VERTICAL
-                setPadding(dp(10), dp(8), dp(10), dp(6))
+                setPadding(dp(10), dp(8), dp(8), dp(6))
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     dp(84)
@@ -187,17 +193,18 @@ class ClipboardPanelView(
             }
             val actions = LinearLayout(parent.context).apply {
                 orientation = HORIZONTAL
-                gravity = Gravity.END
-                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(26))
             }
-            val pin = TextView(parent.context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setPadding(dp(6), dp(2), dp(6), dp(2))
+            val pin = ImageView(parent.context).apply {
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                layoutParams = LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(4) }
             }
-            val del = TextView(parent.context).apply {
-                text = "✕"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setPadding(dp(6), dp(2), dp(6), dp(2))
+            val del = ImageView(parent.context).apply {
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                layoutParams = LayoutParams(dp(26), dp(26))
             }
             actions.addView(pin)
             actions.addView(del)
@@ -215,8 +222,13 @@ class ClipboardPanelView(
             }
             holder.textView.text = item.text
             holder.textView.setTextColor(theme.keyText)
-            holder.pinBtn.text = if (item.pinned) "📌" else "📍"
-            holder.delBtn.setTextColor(theme.hintText)
+            holder.pinBtn.setImageDrawable(
+                tintedDrawable(
+                    if (item.pinned) R.drawable.ic_pin else R.drawable.ic_pin_outline,
+                    if (item.pinned) theme.accentColor else theme.hintText
+                )
+            )
+            holder.delBtn.setImageDrawable(tintedDrawable(R.drawable.ic_close, theme.hintText))
 
             holder.container.setOnClickListener { listener?.onPasteClip(item.text) }
             holder.pinBtn.setOnClickListener {

@@ -11,6 +11,14 @@ class Prefs(context: Context) {
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("quackboard_prefs", Context.MODE_PRIVATE)
 
+    fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
     var activeLanguage: KeyboardLanguage
         get() = if (sp.getString("active_lang", "ckb") == "en") KeyboardLanguage.ENGLISH else KeyboardLanguage.KURDISH_SORANI
         set(value) = sp.edit().putString("active_lang", value.code).apply()

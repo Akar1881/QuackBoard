@@ -32,10 +32,10 @@ object KeyboardLayouts {
             KeyboardMode.KURDISH_EXTRA -> rows += kurdishExtraRows()
             else -> {
                 if (language == KeyboardLanguage.KURDISH_SORANI) {
-                    rows += kurdishSoraniRows()
+                    rows += kurdishSoraniRows(showNumberRow)
                 } else {
                     val upper = mode == KeyboardMode.SHIFT || mode == KeyboardMode.CAPS_LOCK
-                    rows += englishQwertyRows(upper)
+                    rows += englishQwertyRows(upper, showNumberRow)
                 }
             }
         }
@@ -76,19 +76,27 @@ object KeyboardLayouts {
      * Row 4: ↔     ئ     پ     ژ     م     ؟     ،     .     ⌫
      * Row 5: !?    ½     [Globe] [  کوردی  ] [Emoji] [Enter]
      */
-    private fun kurdishSoraniRows(): List<List<KeySpec>> = listOf(
-        listOf(
-            KeySpec("ق", "ق", hint = "١", popupChars = listOf("١", "1", "ڨ", "ق")),
-            KeySpec("ڤ", "ڤ", hint = "٢", popupChars = listOf("٢", "2", "ف", "ڤ")),
-            KeySpec("ف", "ف", hint = "٣", popupChars = listOf("٣", "3", "ڤ", "ف")),
-            KeySpec("غ", "غ", hint = "٤", popupChars = listOf("٤", "4", "ع", "غ")),
-            KeySpec("ع", "ع", hint = "٥", popupChars = listOf("٥", "5", "غ", "ع")),
-            KeySpec("ھ", "ھ", hint = "٦", popupChars = listOf("٦", "6", "ه", "ة", "ە")),
-            KeySpec("ە", "ە", hint = "٧", popupChars = listOf("٧", "7", "ه", "ة", "ھ")),
-            KeySpec("ت", "ت", hint = "٨", popupChars = listOf("٨", "8", "ط", "ث", "ة")),
-            KeySpec("ح", "ح", hint = "٩", popupChars = listOf("٩", "9", "خ", "ح")),
-            KeySpec("خ", "خ", hint = "٠", popupChars = listOf("٠", "0", "ح", "خ"))
-        ),
+    private fun kurdishSoraniRows(showNumberRow: Boolean): List<List<KeySpec>> {
+        fun topKey(label: String, ckbNum: String, enNum: String, extraPopups: List<String>): KeySpec {
+            return if (showNumberRow) {
+                KeySpec(label, label, hint = null, secondaryOutput = extraPopups.firstOrNull(), popupChars = extraPopups)
+            } else {
+                KeySpec(label, label, hint = ckbNum, secondaryOutput = ckbNum, popupChars = listOf(ckbNum, enNum) + extraPopups)
+            }
+        }
+        return listOf(
+            listOf(
+                topKey("ق", "١", "1", listOf("ڨ", "ق", "%")),
+                topKey("ڤ", "٢", "2", listOf("ف", "ڤ", "~")),
+                topKey("ف", "٣", "3", listOf("ڤ", "ف", "؟")),
+                topKey("غ", "٤", "4", listOf("ع", "غ", "«")),
+                topKey("ع", "٥", "5", listOf("غ", "ع", "»")),
+                topKey("ھ", "٦", "6", listOf("ه", "ة", "ە")),
+                topKey("ە", "٧", "7", listOf("ه", "ة", "ھ")),
+                topKey("ت", "٨", "8", listOf("ط", "ث", "ة")),
+                topKey("ح", "٩", "9", listOf("خ", "ح", "؛")),
+                topKey("خ", "٠", "0", listOf("ح", "خ", "ـ"))
+            ),
         listOf(
             KeySpec("ش", "ش", popupChars = listOf("ص", "ض", "ش", "@")),
             KeySpec("س", "س", popupChars = listOf("ص", "ث", "س", "#")),
@@ -133,6 +141,7 @@ object KeyboardLayouts {
             KeySpec("", "\n", weight = 1.55f, type = KeyType.ENTER, isActionStyle = true)
         )
     )
+    }
 
     private fun kurdishExtraRows(): List<List<KeySpec>> = listOf(
         listOf(
@@ -166,27 +175,28 @@ object KeyboardLayouts {
     /**
      * Gboard-style English QWERTY where EVERY key has its own hold-and-slide popup!
      */
-    private fun englishQwertyRows(upper: Boolean): List<List<KeySpec>> {
-        fun ch(lower: String, hint: String? = null, popups: List<String> = emptyList()): KeySpec {
+    private fun englishQwertyRows(upper: Boolean, showNumberRow: Boolean): List<List<KeySpec>> {
+        fun ch(lower: String, numHint: String? = null, popups: List<String> = emptyList()): KeySpec {
             val c = if (upper) lower.uppercase() else lower
+            val effectiveHint = if (showNumberRow) null else numHint
             val merged = buildList {
-                if (hint != null) add(hint)
+                if (effectiveHint != null) add(effectiveHint)
                 addAll(popups)
             }.distinct()
-            return KeySpec(c, c, hint = hint, secondaryOutput = hint ?: popups.firstOrNull(), popupChars = merged)
+            return KeySpec(c, c, hint = effectiveHint, secondaryOutput = effectiveHint ?: popups.firstOrNull(), popupChars = merged)
         }
         return listOf(
             listOf(
-                ch("q", "1", listOf("1", "%")),
-                ch("w", "2", listOf("2", "~")),
-                ch("e", "3", listOf("3", "é", "è", "ê", "ë")),
-                ch("r", "4", listOf("4", "®")),
-                ch("t", "5", listOf("5", "™")),
-                ch("y", "6", listOf("6", "¥")),
-                ch("u", "7", listOf("7", "ú", "ù", "û", "ü")),
-                ch("i", "8", listOf("8", "í", "ì", "î", "ï")),
-                ch("o", "9", listOf("9", "ó", "ò", "ô", "ö")),
-                ch("p", "0", listOf("0", "π"))
+                ch("q", "1", listOf("%", "~")),
+                ch("w", "2", listOf("~", "^")),
+                ch("e", "3", listOf("é", "è", "ê", "ë")),
+                ch("r", "4", listOf("®", "€")),
+                ch("t", "5", listOf("™", "£")),
+                ch("y", "6", listOf("¥", "ý")),
+                ch("u", "7", listOf("ú", "ù", "û", "ü")),
+                ch("i", "8", listOf("í", "ì", "î", "ï")),
+                ch("o", "9", listOf("ó", "ò", "ô", "ö", "ø")),
+                ch("p", "0", listOf("π", "¶"))
             ),
             listOf(
                 ch("a", null, listOf("@", "á", "à", "â", "ä", "æ")),

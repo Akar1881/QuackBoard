@@ -3,6 +3,7 @@ package com.quackboard.ime
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.inputmethodservice.InputMethodService
 import android.view.Gravity
 import android.view.KeyEvent
@@ -64,9 +65,14 @@ class QuackBoardImeService : InputMethodService() {
         }
     }
 
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        syncSettingsToViews()
+    }
+
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        prefs.registerListener(prefListener)
         clipboardRepo = ClipboardRepository(this)
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboardManager.addPrimaryClipChangedListener(clipListener)
@@ -74,6 +80,7 @@ class QuackBoardImeService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        prefs.unregisterListener(prefListener)
         clipboardManager.removePrimaryClipChangedListener(clipListener)
         super.onDestroy()
     }

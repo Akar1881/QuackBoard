@@ -9,10 +9,13 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.quackboard.ime.R
 import com.quackboard.ime.model.KeyboardTheme
 
 /**
@@ -156,10 +159,9 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
             setOnClickListener { listener?.onCloseEmoji() }
         }
         val spacer = View(context).apply { layoutParams = LayoutParams(0, 1, 1f) }
-        val bsBtn = TextView(context).apply {
-            text = "⌫"
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        val bsBtn = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             layoutParams = LayoutParams(dp(56), dp(32))
             setOnClickListener { listener?.onBackspace() }
         }
@@ -186,6 +188,16 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
             val child = bottomBar.getChildAt(i)
             if (child is TextView) {
                 child.setTextColor(theme.keyText)
+                child.background = GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    setColor(theme.specialKeyBg)
+                }
+            } else if (child is ImageView) {
+                child.setImageDrawable(
+                    ContextCompat.getDrawable(context, R.drawable.ic_backspace)?.mutate()?.apply {
+                        setTint(theme.keyText)
+                    }
+                )
                 child.background = GradientDrawable().apply {
                     cornerRadius = dp(16).toFloat()
                     setColor(theme.specialKeyBg)

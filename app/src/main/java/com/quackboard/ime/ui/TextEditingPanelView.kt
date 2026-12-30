@@ -4,14 +4,18 @@ import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
+import com.quackboard.ime.R
 import com.quackboard.ime.model.KeyboardLanguage
 import com.quackboard.ime.model.KeyboardTheme
 
 /**
- * Combined Gboard Text Editing panel + Advanced Kurdish Keyboard Cut/Copy/Paste/Select popup
- * (matching Screenshot 5) plus quick Kurdish/English switcher.
+ * Gboard-style Text Editing panel with crisp monochrome Material vector icons (zero emojis).
  */
 class TextEditingPanelView(context: Context) : LinearLayout(context) {
 
@@ -45,7 +49,6 @@ class TextEditingPanelView(context: Context) : LinearLayout(context) {
         removeAllViews()
         setBackgroundColor(theme.keyboardBg)
 
-        // Header
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -53,8 +56,16 @@ class TextEditingPanelView(context: Context) : LinearLayout(context) {
                 bottomMargin = dp(8)
             }
         }
-        val back = makeBtn("← Back", theme.specialKeyBg, theme.keyText, dp(76)) {
-            listener?.onClose()
+        val back = ImageView(context).apply {
+            setImageDrawable(tintedDrawable(R.drawable.ic_back, theme.keyText))
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = LayoutParams(dp(34), dp(34))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(theme.specialKeyBg)
+            }
+            setOnClickListener { listener?.onClose() }
         }
         val title = TextView(context).apply {
             text = "Text Editing"
@@ -63,53 +74,49 @@ class TextEditingPanelView(context: Context) : LinearLayout(context) {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
-        val ckbQuick = makeBtn("کوردی", theme.pillBg, theme.accentColor, dp(66)) {
+        val ckbQuick = makePillText("کوردی", dp(64)) {
             listener?.onSwitchLanguage(KeyboardLanguage.KURDISH_SORANI)
             listener?.onClose()
         }
-        val enQuick = makeBtn("ENG", theme.pillBg, theme.accentColor, dp(58)) {
+        val enQuick = makePillText("ENG", dp(56)) {
             listener?.onSwitchLanguage(KeyboardLanguage.ENGLISH)
             listener?.onClose()
         }
         header.addView(back)
         header.addView(title)
         header.addView(ckbQuick)
-        header.addView(android.view.View(context).apply { layoutParams = LayoutParams(dp(6), 1) })
+        header.addView(View(context).apply { layoutParams = LayoutParams(dp(6), 1) })
         header.addView(enQuick)
         addView(header)
 
-        // Row 1: Cut / Select All (matching Screenshot 5)
-        addView(makeRow(
-            "✂  Cut" to { listener?.onCut() },
-            "⛶  Select All" to { listener?.onSelectAll() }
+        addView(makeActionRow(
+            Triple(R.drawable.ic_cut, "Cut") { listener?.onCut(); Unit },
+            Triple(R.drawable.ic_select_all, "Select All") { listener?.onSelectAll(); Unit }
         ))
 
-        // Row 2: Paste / Copy (matching Screenshot 5)
-        addView(makeRow(
-            "📋  Paste" to { listener?.onPaste() },
-            "❐  Copy" to { listener?.onCopy() }
+        addView(makeActionRow(
+            Triple(R.drawable.ic_paste, "Paste") { listener?.onPaste(); Unit },
+            Triple(R.drawable.ic_copy, "Copy") { listener?.onCopy(); Unit }
         ))
 
-        // Row 3: Directional cursor controls
         val navRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).apply {
                 topMargin = dp(4)
             }
         }
-        val arrows = listOf(
-            "◀" to { listener?.onMoveCursor(-1, 0) },
-            "▲" to { listener?.onMoveCursor(0, -1) },
-            "▼" to { listener?.onMoveCursor(0, 1) },
-            "▶" to { listener?.onMoveCursor(1, 0) }
+        val arrows: List<Pair<Int, () -> Unit>> = listOf(
+            R.drawable.ic_arrow_left to { listener?.onMoveCursor(-1, 0) },
+            R.drawable.ic_arrow_up to { listener?.onMoveCursor(0, -1) },
+            R.drawable.ic_arrow_down to { listener?.onMoveCursor(0, 1) },
+            R.drawable.ic_arrow_right to { listener?.onMoveCursor(1, 0) }
         )
-        arrows.forEachIndexed { idx, (lbl, act) ->
-            if (idx > 0) navRow.addView(android.view.View(context).apply { layoutParams = LayoutParams(dp(8), 1) })
-            navRow.addView(TextView(context).apply {
-                text = lbl
-                gravity = Gravity.CENTER
-                setTextColor(theme.keyText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        arrows.forEachIndexed { idx, (iconRes, act) ->
+            if (idx > 0) navRow.addView(View(context).apply { layoutParams = LayoutParams(dp(8), 1) })
+            navRow.addView(ImageView(context).apply {
+                setImageDrawable(tintedDrawable(iconRes, theme.keyText))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(12), dp(12), dp(12), dp(12))
                 layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
                 background = GradientDrawable().apply {
                     cornerRadius = dp(12).toFloat()
@@ -121,48 +128,62 @@ class TextEditingPanelView(context: Context) : LinearLayout(context) {
         addView(navRow)
     }
 
-    private fun makeRow(left: Pair<String, () -> Unit>, right: Pair<String, () -> Unit>): LinearLayout {
+    private fun makeActionRow(
+        left: Triple<Int, String, () -> Unit>,
+        right: Triple<Int, String, () -> Unit>
+    ): LinearLayout {
         return LinearLayout(context).apply {
             orientation = HORIZONTAL
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(52)).apply {
                 bottomMargin = dp(8)
             }
-            addView(makeActionCard(left.first, left.second))
-            addView(android.view.View(context).apply { layoutParams = LayoutParams(dp(10), 1) })
-            addView(makeActionCard(right.first, right.second))
+            addView(makeActionCard(left.first, left.second, left.third))
+            addView(View(context).apply { layoutParams = LayoutParams(dp(10), 1) })
+            addView(makeActionCard(right.first, right.second, right.third))
         }
     }
 
-    private fun makeActionCard(label: String, onClick: () -> Unit): TextView {
-        return TextView(context).apply {
-            text = label
+    private fun makeActionCard(@DrawableRes iconRes: Int, label: String, onClick: () -> Unit): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = HORIZONTAL
             gravity = Gravity.CENTER
-            setTextColor(theme.keyText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
             background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
                 setColor(theme.keyBg)
                 setStroke(dp(1), theme.dividerColor)
             }
+            addView(ImageView(context).apply {
+                setImageDrawable(tintedDrawable(iconRes, theme.keyText))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                layoutParams = LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
+            })
+            addView(TextView(context).apply {
+                text = label
+                setTextColor(theme.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            })
             setOnClickListener { onClick() }
         }
     }
 
-    private fun makeBtn(label: String, bg: Int, fg: Int, widthPx: Int, onClick: () -> Unit): TextView {
+    private fun makePillText(label: String, widthPx: Int, onClick: () -> Unit): TextView {
         return TextView(context).apply {
             text = label
             gravity = Gravity.CENTER
-            setTextColor(fg)
+            setTextColor(theme.accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             layoutParams = LayoutParams(widthPx, dp(30))
             background = GradientDrawable().apply {
                 cornerRadius = dp(15).toFloat()
-                setColor(bg)
+                setColor(theme.pillBg)
             }
             setOnClickListener { onClick() }
         }
     }
+
+    private fun tintedDrawable(@DrawableRes resId: Int, color: Int) =
+        ContextCompat.getDrawable(context, resId)?.mutate()?.apply { setTint(color) }
 
     private fun dp(v: Int): Int = (v * density).toInt()
 }
