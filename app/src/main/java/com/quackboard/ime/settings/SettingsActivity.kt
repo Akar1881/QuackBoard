@@ -42,6 +42,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var setupStatusText: TextView
     private lateinit var setupStatusIcon: ImageView
     private lateinit var swAutofill: SwitchMaterial
+    private lateinit var swEmojiAutoCorrect: SwitchMaterial
     private lateinit var swSuggestions: SwitchMaterial
     private lateinit var swEmojiRecents: SwitchMaterial
     private lateinit var swClipboard: SwitchMaterial
@@ -358,12 +359,16 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun buildSuggestionsCard(): LinearLayout {
         return makeCard(R.drawable.ic_autofill, "Suggestions, Auto-Correct & Emojis") { card ->
-            swSuggestions = addSwitchRow(card, "Tab Suggestions Strip", "Always shows the 3 closest context-aware suggestions while typing") {
+            swSuggestions = addSwitchRow(card, "Tab Suggestions Strip (4 Slots)", "Shows the 3 closest context-aware words plus a tone-matched emoji") {
                 prefs.suggestionsEnabled = it
             }
             card.addView(makeDivider())
-            swAutofill = addSwitchRow(card, "Auto-Correct on Space", "Only fixes unambiguous contractions & typos (e.g. im → I'm, dont → don't)") {
+            swAutofill = addSwitchRow(card, "Auto-Correct on Space", "Fixes contractions & fat-finger typos (e.g. im → I'm, ypu → you)") {
                 prefs.autofillEnabled = it
+            }
+            card.addView(makeDivider())
+            swEmojiAutoCorrect = addSwitchRow(card, "Include Emojis in Auto-Correct", "Off: emojis appear only in suggestion tabs • On: appends tone emoji on Space") {
+                prefs.emojiInAutoCorrect = it
             }
             card.addView(makeDivider())
             swEmojiRecents = addSwitchRow(card, "Open Recents First in Emojis", "Off: always opens Smileys tab first • On: opens Recents tab") {
@@ -473,6 +478,7 @@ class SettingsActivity : AppCompatActivity() {
         isSyncingUi = true
         try {
             swAutofill.isChecked = prefs.autofillEnabled
+            swEmojiAutoCorrect.isChecked = prefs.emojiInAutoCorrect
             swSuggestions.isChecked = prefs.suggestionsEnabled
             swEmojiRecents.isChecked = prefs.emojiOpenRecentsFirst
             swClipboard.isChecked = prefs.clipboardEnabled

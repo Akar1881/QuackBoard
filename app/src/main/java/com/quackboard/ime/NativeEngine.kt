@@ -49,6 +49,12 @@ object NativeEngine {
         return res.ifEmpty { null }
     }
 
+    fun toneEmoji(word: String, lang: String): String? {
+        if (!loaded || word.isBlank()) return null
+        val res = nativeToneEmoji(word, lang)
+        return res.ifEmpty { null }
+    }
+
     fun nextWord(prevWord: String, lang: String, maxResults: Int = 3): List<String> {
         if (!loaded || prevWord.isBlank()) return emptyList()
         val raw = nativeNextWord(prevWord, lang, maxResults)
@@ -108,6 +114,9 @@ object NativeEngine {
 
     @JvmStatic
     private external fun nativeAutoCorrect(word: String, lang: String): String
+
+    @JvmStatic
+    private external fun nativeToneEmoji(word: String, lang: String): String
 
     @JvmStatic
     private external fun nativeNextWord(prevWord: String, lang: String, maxResults: Int): String

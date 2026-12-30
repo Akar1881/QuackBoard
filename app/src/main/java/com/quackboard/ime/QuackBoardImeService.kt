@@ -417,15 +417,23 @@ class QuackBoardImeService : InputMethodService() {
             val typedWord = getCurrentWordBeforeCursor()
             var finalWord = typedWord
 
-            // Gboard-style Auto-fill / Auto-correct on Space or Punctuation (e.g., `im` -> `I'm`)
+            // Safe Auto-Correct on Space/punctuation (e.g. `ypu` -> `you`, `im` -> `I'm`)
             if (prefs.autofillEnabled && typedWord.isNotEmpty()) {
                 val correction = NativeEngine.autoCorrect(typedWord, currentLanguage.code)
-                if (!correction.isNullOrEmpty() && correction != typedWord) {
+                val replacedWord = if (!correction.isNullOrEmpty() && correction != typedWord) correction else typedWord
+                val optionalEmoji = if (prefs.emojiInAutoCorrect && text == " ") {
+                    NativeEngine.toneEmoji(replacedWord, currentLanguage.code)
+                } else {
+                    null
+                }
+
+                if (replacedWord != typedWord || optionalEmoji != null) {
+                    val finalInsert = if (optionalEmoji != null) "$replacedWord $optionalEmoji" else replacedWord
                     ic.deleteSurroundingText(typedWord.length, 0)
-                    ic.commitText(correction, 1)
+                    ic.commitText(finalInsert, 1)
                     lastAutoCorrectedOriginal = typedWord
-                    lastAutoCorrectedReplacement = "$correction$text"
-                    finalWord = correction
+                    lastAutoCorrectedReplacement = "$finalInsert$text"
+                    finalWord = replacedWord
                 } else {
                     clearLastAutoCorrect()
                 }
@@ -439,9 +447,13 @@ class QuackBoardImeService : InputMethodService() {
 
             commitTextWithUndo(text)
 
-            // Show Gboard-style next-word suggestions right after Space (controlled by Suggestions toggle)
+            // Show up to 4 next-word suggestions right after Space (plus tone emoji if applicable)
             if (text == " " && prefs.suggestionsEnabled && finalWord.isNotEmpty()) {
-                val nextWords = NativeEngine.nextWord(finalWord, currentLanguage.code, 3)
+                val nextWords = NativeEngine.nextWord(finalWord, currentLanguage.code, 4).toMutableList()
+                val tone = NativeEngine.toneEmoji(finalWord, currentLanguage.code)
+                if (tone != null && !nextWords.contains(tone)) {
+                    if (nextWords.size >= 4) nextWords[3] = tone else nextWords.add(tone)
+                }
                 if (nextWords.isNotEmpty()) {
                     toolbarView.showSuggestions(nextWords, highlightPrimary = false)
                 } else {
@@ -487,7 +499,7 @@ class QuackBoardImeService : InputMethodService() {
             toolbarView.showQuickToolbar()
             return
         }
-        val list = NativeEngine.suggest(currentWord, prevWord, currentLanguage.code, 3)
+        val list = NativeEngine.suggest(currentWord, prevWord, currentLanguage.code, 4)
         if (list.isEmpty()) {
             toolbarView.showQuickToolbar()
         } else {
@@ -497,7 +509,16 @@ class QuackBoardImeService : InputMethodService() {
 
     private fun acceptSuggestion(word: String) {
         val ic = currentInputConnection ?: return
+        val isEmojiTap = word.isNotEmpty() && !word[0].isLetterOrDigit() && word != "I'm" && word != "I've"
         val currentWord = getCurrentWordBeforeCursor()
+        if (isEmojiTap) {
+            // Tapping a tone emoji suggestion inserts it right after the word (doesn't erase the word!)
+            val prefixSpace = if (currentWord.isNotEmpty()) " " else ""
+            commitTextWithUndo("$prefixSpace$word ")
+            clearLastAutoCorrect()
+            toolbarView.showQuickToolbar()
+            return
+        }
         if (currentWord.isNotEmpty()) {
             ic.deleteSurroundingText(currentWord.length, 0)
         }
@@ -505,7 +526,7 @@ class QuackBoardImeService : InputMethodService() {
         NativeEngine.learnWord(word, currentLanguage.code)
         clearLastAutoCorrect()
 
-        val nextWords = NativeEngine.nextWord(word, currentLanguage.code, 3)
+        val nextWords = NativeEngine.nextWord(word, currentLanguage.code, 4)
         if (nextWords.isNotEmpty()) {
             toolbarView.showSuggestions(nextWords, highlightPrimary = false)
         } else {

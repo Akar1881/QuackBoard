@@ -103,6 +103,33 @@ pub extern "system" fn Java_com_quackboard_ime_NativeEngine_nativeAutoCorrect<'l
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_quackboard_ime_NativeEngine_nativeToneEmoji<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    word: JString<'local>,
+    lang: JString<'local>,
+) -> jstring {
+    let word_str: String = match env.get_string(&word) {
+        Ok(s) => s.into(),
+        Err(_) => String::new(),
+    };
+    let lang_str: String = match env.get_string(&lang) {
+        Ok(s) => s.into(),
+        Err(_) => "en".to_string(),
+    };
+
+    let emoji = if let Ok(guard) = state().lock() {
+        guard.dictionary.tone_emoji(&word_str, &lang_str).unwrap_or("")
+    } else {
+        ""
+    };
+
+    env.new_string(emoji)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_quackboard_ime_NativeEngine_nativeNextWord<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,

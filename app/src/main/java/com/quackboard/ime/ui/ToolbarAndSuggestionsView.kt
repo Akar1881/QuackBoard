@@ -166,9 +166,8 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
     }
 
     /**
-     * Gboard-style 3-tab suggestion bar:
-     * Places the top auto-fill candidate in the center (highlighted pill) when >= 2 items exist,
-     * just like Gboard!
+     * 4-tab suggestion bar:
+     * Shows up to 4 closest suggestions (primary highlighted in pill + optional tone emoji in the 4th slot).
      */
     fun showSuggestions(suggestions: List<String>, highlightPrimary: Boolean = true) {
         if (suggestions.isEmpty()) {
@@ -176,15 +175,10 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
             return
         }
         centerContainer.removeAllViews()
-        val top3 = suggestions.take(3)
-        // Gboard ordering: [2nd, 1st (primary center), 3rd] when 3 items exist
-        val ordered = when (top3.size) {
-            3 -> listOf(top3[1] to false, top3[0] to highlightPrimary, top3[2] to false)
-            2 -> listOf(top3[0] to highlightPrimary, top3[1] to false)
-            else -> listOf(top3[0] to highlightPrimary)
-        }
+        val top4 = suggestions.take(4)
 
-        ordered.forEachIndexed { index, (word, isPrimary) ->
+        top4.forEachIndexed { index, word ->
+            val isPrimary = index == 0 && highlightPrimary
             if (index > 0) {
                 val divider = View(context).apply {
                     setBackgroundColor(theme.dividerColor)
@@ -201,11 +195,11 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
                 ellipsize = TextUtils.TruncateAt.END
                 typeface = if (isPrimary) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 setTextColor(if (isPrimary) theme.accentColor else theme.keyText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 layoutParams = LayoutParams(0, dp(34), 1f).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    marginStart = dp(3)
-                    marginEnd = dp(3)
+                    marginStart = dp(2)
+                    marginEnd = dp(2)
                 }
                 if (isPrimary) {
                     background = GradientDrawable().apply {
@@ -213,7 +207,7 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
                         setColor(theme.pillBg)
                     }
                 }
-                setPadding(dp(8), 0, dp(8), 0)
+                setPadding(dp(4), 0, dp(4), 0)
                 setOnClickListener { listener?.onSuggestionClicked(word) }
             }
             centerContainer.addView(chip)

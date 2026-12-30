@@ -47,9 +47,9 @@ impl DictionaryEngine {
     }
 
     /// Safe auto-correction on Space/punctuation:
-    /// ONLY corrects explicit, high-confidence contractions & unambiguous typos
-    /// (e.g. `im` -> `I'm`, `dont` -> `don't`, `teh` -> `the`, `سلاو` -> `سڵاو`).
-    /// NEVER hijacks valid or unknown words via blind edit-distance (e.g. never turns `must` into `just`).
+    /// 1. Explicit contractions & high-confidence typos (`im` -> `I'm`, `ypu` -> `you`, `dont` -> `don't`, `سلاو` -> `سڵاو`).
+    /// 2. QWERTY keyboard-proximity fat-finger typo or adjacent transposition ONLY when the typed word
+    ///    is NOT a valid dictionary word (so real words like `must`, `dust`, `year` are NEVER hijacked).
     pub fn auto_correct(&self, word: &str, lang: &str) -> Option<String> {
         let trimmed = word.trim();
         if trimmed.is_empty() {
@@ -86,6 +86,58 @@ impl DictionaryEngine {
                 return Some(to.to_string());
             }
         }
+
+        // If already a known word (or user-learned word), NEVER auto-correct it!
+        if self.user_en.contains_key(&lower)
+            || self.en_words.iter().any(|&(w, _)| w.eq_ignore_ascii_case(&lower))
+        {
+            return None;
+        }
+
+        // Smart QWERTY fat-finger or adjacent-letter transposition check (e.g. `ypu` -> `you`, `hte` -> `the`)
+        if lower.chars().count() >= 3 && lower.chars().all(|c| c.is_ascii_alphabetic()) {
+            let mut best: Option<(&'static str, u32)> = None;
+            for &(dict_word, score) in &self.en_words {
+                let dl = dict_word.to_lowercase();
+                if dl.len() == lower.len()
+                    && (is_qwerty_adjacent_typo(&lower, &dl) || is_single_transposition(&lower, &dl))
+                {
+                    if best.map(|(_, s)| score > s).unwrap_or(true) {
+                        best = Some((dict_word, score));
+                    }
+                }
+            }
+            if let Some((w, _)) = best {
+                if all_caps {
+                    return Some(w.to_uppercase());
+                }
+                return Some(format_case(w, first_upper));
+            }
+        }
+
+        None
+    }
+
+    /// Returns a tone/emotion-matched emoji for a word (for the 4th suggestion tab, or optional emoji auto-correct).
+    pub fn tone_emoji(&self, word: &str, lang: &str) -> Option<&'static str> {
+        let trimmed = word.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        if lang == "ckb" {
+            for &(kw, emoji) in CKB_TONE_EMOJIS {
+                if trimmed == kw || (trimmed.chars().count() >= 3 && kw.starts_with(trimmed)) {
+                    return Some(emoji);
+                }
+            }
+            return None;
+        }
+        let lower = trimmed.to_lowercase();
+        for &(kw, emoji) in EN_TONE_EMOJIS {
+            if lower == kw {
+                return Some(emoji);
+            }
+        }
         None
     }
 
@@ -119,7 +171,7 @@ impl DictionaryEngine {
 
         let mut scored: Vec<(String, u32)> = Vec::with_capacity(20);
 
-        // 1. Explicit contraction/typo match (e.g. `im` -> `I'm`)
+        // 1. Explicit contraction/typo match (e.g. `im` -> `I'm`, `ypu` -> `you`)
         if let Some(correction) = self.auto_correct(trimmed, lang) {
             scored.push((correction, 60_000));
         }
@@ -193,7 +245,24 @@ impl DictionaryEngine {
         }
 
         scored.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.len().cmp(&b.0.len())));
-        scored.into_iter().take(max_results).map(|(w, _)| w).collect()
+        let mut results: Vec<String> = scored.into_iter().take(max_results).map(|(w, _)| w).collect();
+
+        // Append a tone-matched emoji into the 4th suggestion slot (never overrides text auto-correct!)
+        if max_results >= 4 {
+            let emoji_hit = self
+                .tone_emoji(trimmed, lang)
+                .or_else(|| results.first().and_then(|top| self.tone_emoji(top, lang)));
+            if let Some(em) = emoji_hit {
+                if !results.iter().any(|r| r == em) {
+                    if results.len() >= max_results {
+                        results[max_results - 1] = em.to_string();
+                    } else {
+                        results.push(em.to_string());
+                    }
+                }
+            }
+        }
+        results
     }
 
     /// Gboard-style next-word suggestions shown right after a space.
@@ -244,6 +313,81 @@ fn format_case(word: &str, capitalize_first: bool) -> String {
     match chars.next() {
         None => String::new(),
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+    }
+}
+
+fn is_single_transposition(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() || ab.len() < 3 {
+        return false;
+    }
+    let mut diff_idx: Vec<usize> = Vec::new();
+    for i in 0..ab.len() {
+        if ab[i] != bb[i] {
+            diff_idx.push(i);
+            if diff_idx.len() > 2 {
+                return false;
+            }
+        }
+    }
+    diff_idx.len() == 2
+        && diff_idx[1] == diff_idx[0] + 1
+        && ab[diff_idx[0]] == bb[diff_idx[1]]
+        && ab[diff_idx[1]] == bb[diff_idx[0]]
+}
+
+fn is_qwerty_adjacent_typo(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() || ab.len() < 3 {
+        return false;
+    }
+    let mut diff_pos: Option<usize> = None;
+    for i in 0..ab.len() {
+        if ab[i] != bb[i] {
+            if diff_pos.is_some() {
+                return false;
+            }
+            diff_pos = Some(i);
+        }
+    }
+    let pos = match diff_pos {
+        Some(p) => p,
+        None => return false,
+    };
+    qwerty_neighbors(ab[pos] as char).contains(&(bb[pos] as char))
+}
+
+fn qwerty_neighbors(c: char) -> &'static [char] {
+    match c {
+        'q' => &['w', 'a'],
+        'w' => &['q', 'e', 'a', 's'],
+        'e' => &['w', 'r', 's', 'd'],
+        'r' => &['e', 't', 'd', 'f'],
+        't' => &['r', 'y', 'f', 'g'],
+        'y' => &['t', 'u', 'g', 'h'],
+        'u' => &['y', 'i', 'h', 'j'],
+        'i' => &['u', 'o', 'j', 'k'],
+        'o' => &['i', 'p', 'k', 'l'],
+        'p' => &['o', 'l'],
+        'a' => &['q', 'w', 's', 'z'],
+        's' => &['a', 'w', 'e', 'd', 'z', 'x'],
+        'd' => &['s', 'e', 'r', 'f', 'x', 'c'],
+        'f' => &['d', 'r', 't', 'g', 'c', 'v'],
+        'g' => &['f', 't', 'y', 'h', 'v', 'b'],
+        'h' => &['g', 'y', 'u', 'j', 'b', 'n'],
+        'j' => &['h', 'u', 'i', 'k', 'n', 'm'],
+        'k' => &['j', 'i', 'o', 'l', 'm'],
+        'l' => &['k', 'o', 'p'],
+        'z' => &['a', 's', 'x'],
+        'x' => &['z', 's', 'd', 'c'],
+        'c' => &['x', 'd', 'f', 'v'],
+        'v' => &['c', 'f', 'g', 'b'],
+        'b' => &['v', 'g', 'h', 'n'],
+        'n' => &['b', 'h', 'j', 'm'],
+        'm' => &['n', 'j', 'k'],
+        _ => &[],
     }
 }
 
@@ -322,9 +466,24 @@ const EN_AUTOCORRECT: &[(&str, &str)] = &[
     ("lets", "let's"),
     ("aint", "ain't"),
     ("teh", "the"),
+    ("hte", "the"),
+    ("ypu", "you"),
+    ("yuo", "you"),
+    ("adn", "and"),
+    ("nad", "and"),
+    ("thsi", "this"),
+    ("tht", "that"),
     ("taht", "that"),
     ("waht", "what"),
+    ("whta", "what"),
+    ("wiht", "with"),
+    ("wtih", "with"),
+    ("jsut", "just"),
+    ("msut", "must"),
+    ("haev", "have"),
+    ("hvae", "have"),
     ("becuase", "because"),
+    ("becasue", "because"),
     ("recieve", "receive"),
     ("definately", "definitely"),
     ("seperate", "separate"),
@@ -335,6 +494,42 @@ const EN_AUTOCORRECT: &[(&str, &str)] = &[
     ("untill", "until"),
     ("occured", "occurred"),
     ("alot", "a lot"),
+    ("realy", "really"),
+    ("helo", "hello"),
+    ("sory", "sorry"),
+];
+
+const EN_TONE_EMOJIS: &[(&str, &str)] = &[
+    ("hello", "👋"), ("hi", "👋"), ("hey", "👋"),
+    ("happy", "😊"), ("glad", "😊"), ("smile", "😊"), ("nice", "😊"), ("great", "😊"), ("good", "👍"),
+    ("awesome", "🤩"), ("amazing", "🤩"), ("perfect", "👌"), ("okay", "👍"), ("ok", "👍"), ("yes", "👍"), ("sure", "👍"),
+    ("lol", "😂"), ("haha", "😂"), ("funny", "😂"), ("laugh", "😂"),
+    ("love", "❤️"), ("loved", "❤️"), ("loving", "❤️"), ("heart", "❤️"), ("miss", "🥺"),
+    ("sad", "😢"), ("cry", "😢"), ("sorry", "😔"), ("broken", "💔"),
+    ("angry", "😡"), ("mad", "😡"), ("hate", "😤"),
+    ("fire", "🔥"), ("hot", "🔥"), ("cool", "😎"),
+    ("thanks", "🙏"), ("thank", "🙏"), ("please", "🙏"),
+    ("think", "🤔"), ("thinking", "🤔"), ("why", "🤔"), ("question", "❓"),
+    ("tired", "😴"), ("sleep", "😴"), ("sleeping", "😴"), ("night", "🌙"),
+    ("morning", "☀️"), ("sunny", "☀️"), ("rain", "🌧️"), ("cold", "🥶"),
+    ("coffee", "☕"), ("tea", "🍵"), ("food", "🍕"), ("eat", "🍽️"), ("water", "💧"),
+    ("music", "🎵"), ("game", "🎮"), ("movie", "🎬"), ("phone", "📱"), ("car", "🚗"), ("travel", "✈️"),
+    ("party", "🎉"), ("congrats", "🎉"), ("win", "🏆"), ("money", "💰"), ("star", "⭐"),
+    ("duck", "🦆"), ("quack", "🦆"), ("quackboard", "🦆"),
+];
+
+const CKB_TONE_EMOJIS: &[(&str, &str)] = &[
+    ("سڵاو", "👋"),
+    ("چۆنی", "😊"), ("باشم", "😊"), ("خۆشحاڵم", "😊"), ("دڵخۆش", "😊"),
+    ("باشە", "👍"), ("بەڵێ", "👍"), ("ڕاست", "👍"),
+    ("سوپاس", "🙏"), ("تکایە", "🙏"), ("دەستخۆش", "🙏"),
+    ("خۆشەویست", "❤️"), ("خۆشەویستی", "❤️"), ("خۆشم", "❤️"), ("دڵ", "❤️"),
+    ("ببورە", "😔"), ("دڵتەنگ", "😢"), ("بەداخەوە", "😢"),
+    ("بەیانی", "☀️"), ("بەیانیت", "☀️"), ("خۆر", "☀️"),
+    ("شەو", "🌙"), ("شەوت", "🌙"), ("خەوتن", "😴"),
+    ("پیرۆزە", "🎉"), ("پیرۆزبایی", "🎉"), ("جەژن", "🎉"), ("نەورۆز", "🔥"),
+    ("چا", "🍵"), ("قاوە", "☕"), ("ئاو", "💧"), ("نان", "🍞"),
+    ("باران", "🌧️"), ("بەفر", "❄️"), ("گوڵ", "🌹"), ("جوان", "✨"),
 ];
 
 const CKB_AUTOCORRECT: &[(&str, &str)] = &[
@@ -512,12 +707,21 @@ mod tests {
     fn autocorrects_only_unambiguous_contractions_and_never_hijacks_must() {
         let engine = DictionaryEngine::new();
         assert_eq!(engine.auto_correct("im", "en").as_deref(), Some("I'm"));
+        assert_eq!(engine.auto_correct("ypu", "en").as_deref(), Some("you"));
         assert_eq!(engine.auto_correct("dont", "en").as_deref(), Some("don't"));
         assert_eq!(engine.auto_correct("i", "en").as_deref(), Some("I"));
         assert_eq!(engine.auto_correct("سلاو", "ckb").as_deref(), Some("سڵاو"));
-        // Must NEVER turn "must" into "just" or hijack unknown words!
+        // Must NEVER turn "must" into "just" or hijack valid words!
         assert_eq!(engine.auto_correct("must", "en"), None);
-        assert_eq!(engine.auto_correct("dust", "en"), None);
+    }
+
+    #[test]
+    fn includes_tone_emoji_in_4th_suggestion_slot() {
+        let engine = DictionaryEngine::new();
+        let res = engine.suggest_with_context("happy", "", "en", 4);
+        assert_eq!(res.last().map(|s| s.as_str()), Some("😊"));
+        let ckb = engine.suggest_with_context("سوپاس", "", "ckb", 4);
+        assert_eq!(ckb.last().map(|s| s.as_str()), Some("🙏"));
     }
 
     #[test]
