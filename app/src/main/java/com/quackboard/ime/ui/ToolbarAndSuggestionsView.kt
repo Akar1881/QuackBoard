@@ -194,21 +194,21 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
     private fun rebuildFeatureMenu() {
         featureGrid.removeAllViews()
 
-        val page0 = listOf(
-            Triple("☺  Emoji", false) { listener?.onOpenEmoji() },
-            Triple("📱  One-handed", oneHandedOn) { listener?.onToggleOneHanded() },
-            Triple("✂  Text editing", false) { listener?.onOpenTextEdit() },
-            Triple("📋  Clipboard", false) { listener?.onOpenClipboard() },
-            Triple("⤢  Resize", false) { listener?.onCycleResize() },
-            Triple("🎨  Theme", false) { listener?.onCycleTheme() }
+        val page0: List<Triple<String, Boolean, () -> Unit>> = listOf(
+            Triple("☺  Emoji", false, { listener?.onOpenEmoji() }),
+            Triple("📱  One-handed", oneHandedOn, { listener?.onToggleOneHanded() }),
+            Triple("✂  Text editing", false, { listener?.onOpenTextEdit() }),
+            Triple("📋  Clipboard", false, { listener?.onOpenClipboard() }),
+            Triple("⤢  Resize", false, { listener?.onCycleResize() }),
+            Triple("🎨  Theme", false, { listener?.onCycleTheme() })
         )
 
-        val page1 = listOf(
-            Triple("↶  Undo", false) { listener?.onUndo() },
-            Triple(if (autofillOn) "✦  Autofill: ON" else "✦  Autofill: OFF", autofillOn) { listener?.onToggleAutofill() },
-            Triple(if (numberRowOn) "123  Numbers: ON" else "123  Numbers: OFF", numberRowOn) { listener?.onToggleNumberRow() },
-            Triple("🗑  Reset Clipboard", false) { listener?.onResetClipboardNow() },
-            Triple("⚙  Settings", false) { listener?.onOpenSettings() }
+        val page1: List<Triple<String, Boolean, () -> Unit>> = listOf(
+            Triple("↶  Undo", false, { listener?.onUndo() }),
+            Triple(if (autofillOn) "✦  Autofill: ON" else "✦  Autofill: OFF", autofillOn, { listener?.onToggleAutofill() }),
+            Triple(if (numberRowOn) "123  Numbers: ON" else "123  Numbers: OFF", numberRowOn, { listener?.onToggleNumberRow() }),
+            Triple("🗑  Reset Clipboard", false, { listener?.onResetClipboardNow() }),
+            Triple("⚙  Settings", false, { listener?.onOpenSettings() })
         )
 
         val pills = if (menuPage == 0) page0 else page1
