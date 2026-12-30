@@ -63,6 +63,16 @@ jobs:
           APK_SRC=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
           cp "$APK_SRC" "QuackBoard-beta-${SHORT_SHA}.apk"
 
+      - name: Remove previous beta APK assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OLD_ASSETS=$(gh release view beta-test --json assets --jq '.assets[].name' 2>/dev/null || true)
+          for asset in $OLD_ASSETS; do
+            echo "Deleting old asset: $asset"
+            gh release delete-asset beta-test "$asset" -y || true
+          done
+
       - name: Publish Beta Pre-Release
         uses: softprops/action-gh-release@v2
         with:
