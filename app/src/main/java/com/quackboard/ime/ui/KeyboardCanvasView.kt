@@ -94,6 +94,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val iconEnter: Drawable? = loadDrawable(R.drawable.ic_enter)
     private val iconShift: Drawable? = loadDrawable(R.drawable.ic_shift)
     private val iconShiftFilled: Drawable? = loadDrawable(R.drawable.ic_shift_filled)
+    private val iconKurdishAlt: Drawable? = loadDrawable(R.drawable.ic_swap_horiz)
     private val iconCut: Drawable? = loadDrawable(R.drawable.ic_cut)
     private val iconCopy: Drawable? = loadDrawable(R.drawable.ic_copy)
     private val iconPaste: Drawable? = loadDrawable(R.drawable.ic_paste)
@@ -224,7 +225,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
         // Tint monochrome vector drawables
         listOf(
-            iconGlobe, iconEmoji, iconBackspace, iconShift, iconShiftFilled,
+            iconGlobe, iconEmoji, iconBackspace, iconShift, iconShiftFilled, iconKurdishAlt,
             iconCut, iconCopy, iconPaste, iconSelectAll, iconTheme, iconClipboard
         ).forEach { it?.setTint(theme.keyText) }
         iconEnter?.setTint(theme.actionKeyText)
@@ -316,7 +317,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 KeyType.EMOJI -> iconEmoji
                 KeyType.BACKSPACE -> iconBackspace
                 KeyType.ENTER -> iconEnter
-                KeyType.SHIFT -> if (mode == KeyboardMode.SHIFT || mode == KeyboardMode.CAPS_LOCK) iconShiftFilled else iconShift
+                KeyType.KURDISH_ALT -> iconKurdishAlt
+                KeyType.SHIFT -> if (mode == KeyboardMode.CAPS_LOCK) iconShiftFilled else iconShift
                 else -> null
             }
 
@@ -584,14 +586,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             KeyType.EMOJI -> listener?.onEmojiTap()
             KeyType.KURDISH_ALT -> listener?.onKurdishAltTap()
             KeyType.SHIFT -> {
-                val now = System.currentTimeMillis()
-                if (now - lastShiftTapTime < 320L) {
-                    lastShiftTapTime = 0L
-                    listener?.onShiftDoubleTap()
-                } else {
-                    lastShiftTapTime = now
-                    listener?.onShiftTap()
-                }
+                listener?.onShiftTap()
             }
         }
     }

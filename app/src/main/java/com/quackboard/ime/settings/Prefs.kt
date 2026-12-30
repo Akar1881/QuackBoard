@@ -31,6 +31,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("suggestions_enabled", true)
         set(value) = sp.edit().putBoolean("suggestions_enabled", value).apply()
 
+    var emojiOpenRecentsFirst: Boolean
+        get() = sp.getBoolean("emoji_open_recents_first", false)
+        set(value) = sp.edit().putBoolean("emoji_open_recents_first", value).apply()
+
     var autoCapitalize: Boolean
         get() = sp.getBoolean("auto_capitalize", true)
         set(value) = sp.edit().putBoolean("auto_capitalize", value).apply()

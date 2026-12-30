@@ -43,7 +43,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var setupStatusIcon: ImageView
     private lateinit var swAutofill: SwitchMaterial
     private lateinit var swSuggestions: SwitchMaterial
-    private lateinit var swAutoCap: SwitchMaterial
+    private lateinit var swEmojiRecents: SwitchMaterial
     private lateinit var swClipboard: SwitchMaterial
     private lateinit var swSwipeUp: SwitchMaterial
     private lateinit var swBackspaceWord: SwitchMaterial
@@ -357,17 +357,17 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun buildSuggestionsCard(): LinearLayout {
-        return makeCard(R.drawable.ic_autofill, "Autofill & Suggestions") { card ->
-            swAutofill = addSwitchRow(card, "Enable Autofill & Auto-correct", "Automatically corrects contractions & typos (e.g. im → I'm, dont → don't)") {
-                prefs.autofillEnabled = it
-            }
-            card.addView(makeDivider())
-            swSuggestions = addSwitchRow(card, "Tab Suggestions Strip", "Shows 3 tap-to-accept suggestions and next-word predictions") {
+        return makeCard(R.drawable.ic_autofill, "Suggestions, Auto-Correct & Emojis") { card ->
+            swSuggestions = addSwitchRow(card, "Tab Suggestions Strip", "Always shows the 3 closest context-aware suggestions while typing") {
                 prefs.suggestionsEnabled = it
             }
             card.addView(makeDivider())
-            swAutoCap = addSwitchRow(card, "Auto-Capitalize Sentences", "Capitalize the first letter of new English sentences") {
-                prefs.autoCapitalize = it
+            swAutofill = addSwitchRow(card, "Auto-Correct on Space", "Only fixes unambiguous contractions & typos (e.g. im → I'm, dont → don't)") {
+                prefs.autofillEnabled = it
+            }
+            card.addView(makeDivider())
+            swEmojiRecents = addSwitchRow(card, "Open Recents First in Emojis", "Off: always opens Smileys tab first • On: opens Recents tab") {
+                prefs.emojiOpenRecentsFirst = it
             }
         }
     }
@@ -474,7 +474,7 @@ class SettingsActivity : AppCompatActivity() {
         try {
             swAutofill.isChecked = prefs.autofillEnabled
             swSuggestions.isChecked = prefs.suggestionsEnabled
-            swAutoCap.isChecked = prefs.autoCapitalize
+            swEmojiRecents.isChecked = prefs.emojiOpenRecentsFirst
             swClipboard.isChecked = prefs.clipboardEnabled
             swSwipeUp.isChecked = prefs.swipeUpSecondary
             swBackspaceWord.isChecked = prefs.backspaceSwipeDeleteWord

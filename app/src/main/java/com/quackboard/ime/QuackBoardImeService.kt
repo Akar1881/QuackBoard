@@ -147,12 +147,24 @@ class QuackBoardImeService : InputMethodService() {
                 override fun onToggleAutofill() {
                     prefs.autofillEnabled = !prefs.autofillEnabled
                     syncToolbarToggles()
-                    if (!prefs.autofillEnabled) {
+                    Toast.makeText(
+                        this@QuackBoardImeService,
+                        if (prefs.autofillEnabled) "Auto-correct ON" else "Auto-correct OFF",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+
+                override fun onToggleSuggestions() {
+                    prefs.suggestionsEnabled = !prefs.suggestionsEnabled
+                    syncToolbarToggles()
+                    if (!prefs.suggestionsEnabled) {
                         toolbarView.showQuickToolbar()
+                    } else {
+                        updateSuggestionsFromCursor()
                     }
                     Toast.makeText(
                         this@QuackBoardImeService,
-                        if (prefs.autofillEnabled) "Autofill & Suggestions ON" else "Autofill & Suggestions OFF",
+                        if (prefs.suggestionsEnabled) "Suggestions ON" else "Suggestions OFF",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -277,11 +289,7 @@ class QuackBoardImeService : InputMethodService() {
         clearLastAutoCorrect()
         clipboardRepo.checkAndApplyPolicy()
         currentLanguage = prefs.activeLanguage
-        currentMode = if (currentLanguage == KeyboardLanguage.ENGLISH && prefs.autoCapitalize) {
-            KeyboardMode.SHIFT
-        } else {
-            KeyboardMode.ALPHA
-        }
+        currentMode = KeyboardMode.ALPHA
         syncSettingsToViews()
         showPanel(Panel.KEYBOARD)
         toolbarView.setFeatureMenuOpen(false)
@@ -312,6 +320,7 @@ class QuackBoardImeService : InputMethodService() {
     private fun syncToolbarToggles() {
         toolbarView.syncToggles(
             autofill = prefs.autofillEnabled,
+            suggestions = prefs.suggestionsEnabled,
             oneHanded = prefs.oneHandedMode,
             numberRow = prefs.showNumberRow
         )
@@ -339,6 +348,9 @@ class QuackBoardImeService : InputMethodService() {
     private fun showPanel(panel: Panel) {
         activePanel = panel
         toolbarView.setFeatureMenuOpen(false)
+        if (panel == Panel.EMOJI) {
+            emojiPanel.onPanelOpened(prefs.emojiOpenRecentsFirst)
+        }
         keyboardView.visibility = if (panel == Panel.KEYBOARD) View.VISIBLE else View.GONE
         emojiPanel.visibility = if (panel == Panel.EMOJI) View.VISIBLE else View.GONE
         clipboardPanel.visibility = if (panel == Panel.CLIPBOARD) View.VISIBLE else View.GONE
@@ -364,18 +376,32 @@ class QuackBoardImeService : InputMethodService() {
     }
 
     /**
-     * Reads the current word directly before the cursor from the InputConnection
-     * so suggestions & auto-fill never get out of sync with the text box.
+     * Returns (currentWord, previousWord) directly before the cursor so suggestions
+     * understand context & plurals (e.g., "ten" + "year" -> "years").
      */
-    private fun getCurrentWordBeforeCursor(): String {
-        val before = currentInputConnection?.getTextBeforeCursor(40, 0)?.toString().orEmpty()
-        if (before.isEmpty()) return ""
+    private fun getWordsBeforeCursor(): Pair<String, String> {
+        val before = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return "" to ""
         var i = before.length - 1
         while (i >= 0 && !isWordBoundary(before[i])) {
             i--
         }
-        return before.substring(i + 1)
+        val current = before.substring(i + 1)
+        // Skip boundaries to find previous word
+        var j = i
+        while (j >= 0 && isWordBoundary(before[j])) {
+            j--
+        }
+        if (j < 0) return current to ""
+        var k = j
+        while (k >= 0 && !isWordBoundary(before[k])) {
+            k--
+        }
+        val prev = before.substring(k + 1, j + 1)
+        return current to prev
     }
+
+    private fun getCurrentWordBeforeCursor(): String = getWordsBeforeCursor().first
 
     private fun isWordBoundary(c: Char): Boolean {
         return c.isWhitespace() || c == '.' || c == ',' || c == '،' || c == '؟' ||
@@ -413,8 +439,8 @@ class QuackBoardImeService : InputMethodService() {
 
             commitTextWithUndo(text)
 
-            // Show Gboard-style next-word suggestions right after Space
-            if (text == " " && prefs.suggestionsEnabled && prefs.autofillEnabled && finalWord.isNotEmpty()) {
+            // Show Gboard-style next-word suggestions right after Space (controlled by Suggestions toggle)
+            if (text == " " && prefs.suggestionsEnabled && finalWord.isNotEmpty()) {
                 val nextWords = NativeEngine.nextWord(finalWord, currentLanguage.code, 3)
                 if (nextWords.isNotEmpty()) {
                     toolbarView.showSuggestions(nextWords, highlightPrimary = false)
@@ -424,24 +450,11 @@ class QuackBoardImeService : InputMethodService() {
             } else {
                 toolbarView.showQuickToolbar()
             }
-
-            // Auto-capitalize next English sentence
-            if (currentLanguage == KeyboardLanguage.ENGLISH && prefs.autoCapitalize &&
-                (text == "." || text == "!" || text == "?") && currentMode == KeyboardMode.ALPHA
-            ) {
-                currentMode = KeyboardMode.SHIFT
-                refreshKeyboardLayout()
-            }
             return
         }
 
         clearLastAutoCorrect()
         commitTextWithUndo(text)
-
-        if (currentMode == KeyboardMode.SHIFT && currentLanguage == KeyboardLanguage.ENGLISH) {
-            currentMode = KeyboardMode.ALPHA
-            refreshKeyboardLayout()
-        }
 
         if (text != "\u200C") {
             updateSuggestionsFromCursor()
@@ -465,16 +478,16 @@ class QuackBoardImeService : InputMethodService() {
     }
 
     private fun updateSuggestionsFromCursor() {
-        if (!prefs.suggestionsEnabled || !prefs.autofillEnabled) {
+        if (!prefs.suggestionsEnabled) {
             toolbarView.showQuickToolbar()
             return
         }
-        val currentWord = getCurrentWordBeforeCursor()
+        val (currentWord, prevWord) = getWordsBeforeCursor()
         if (currentWord.isEmpty()) {
             toolbarView.showQuickToolbar()
             return
         }
-        val list = NativeEngine.suggest(currentWord, currentLanguage.code, 3)
+        val list = NativeEngine.suggest(currentWord, prevWord, currentLanguage.code, 3)
         if (list.isEmpty()) {
             toolbarView.showQuickToolbar()
         } else {
@@ -559,10 +572,11 @@ class QuackBoardImeService : InputMethodService() {
     }
 
     private fun handleShiftTap() {
+        // Strictly 2-state Caps: lowercase (ALPHA) <-> UPPERCASE (CAPS_LOCK) until toggled off
         currentMode = when (currentMode) {
             KeyboardMode.SYMBOLS_1 -> KeyboardMode.SYMBOLS_2
             KeyboardMode.SYMBOLS_2 -> KeyboardMode.SYMBOLS_1
-            KeyboardMode.ALPHA -> KeyboardMode.SHIFT
+            KeyboardMode.ALPHA -> KeyboardMode.CAPS_LOCK
             KeyboardMode.SHIFT, KeyboardMode.CAPS_LOCK -> KeyboardMode.ALPHA
             KeyboardMode.KURDISH_EXTRA -> KeyboardMode.ALPHA
         }
@@ -570,12 +584,7 @@ class QuackBoardImeService : InputMethodService() {
     }
 
     private fun handleShiftDoubleTap() {
-        if (currentLanguage == KeyboardLanguage.ENGLISH &&
-            (currentMode == KeyboardMode.ALPHA || currentMode == KeyboardMode.SHIFT)
-        ) {
-            currentMode = KeyboardMode.CAPS_LOCK
-            refreshKeyboardLayout()
-        }
+        handleShiftTap()
     }
 
     private fun handleKurdishAltTap() {

@@ -34,6 +34,7 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
         fun onCycleResize()
         fun onUndo()
         fun onToggleAutofill()
+        fun onToggleSuggestions()
         fun onToggleNumberRow()
         fun onSuggestionClicked(word: String)
         fun onResetClipboardNow()
@@ -44,6 +45,7 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
     private var menuOpen = false
     private var menuPage = 0
     private var autofillOn = true
+    private var suggestionsOn = true
     private var oneHandedOn = false
     private var numberRowOn = false
 
@@ -124,8 +126,9 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
         if (menuOpen) rebuildFeatureMenu() else showQuickToolbar()
     }
 
-    fun syncToggles(autofill: Boolean, oneHanded: Boolean, numberRow: Boolean) {
+    fun syncToggles(autofill: Boolean, suggestions: Boolean, oneHanded: Boolean, numberRow: Boolean) {
         autofillOn = autofill
+        suggestionsOn = suggestions
         oneHandedOn = oneHanded
         numberRowOn = numberRow
         if (menuOpen) rebuildFeatureMenu()
@@ -240,9 +243,14 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
             MenuPillSpec(R.drawable.ic_undo, "Undo", false) { listener?.onUndo() },
             MenuPillSpec(
                 R.drawable.ic_autofill,
-                if (autofillOn) "Autofill: ON" else "Autofill: OFF",
+                if (autofillOn) "Auto-correct: ON" else "Auto-correct: OFF",
                 autofillOn
             ) { listener?.onToggleAutofill() },
+            MenuPillSpec(
+                R.drawable.ic_text_edit,
+                if (suggestionsOn) "Suggestions: ON" else "Suggestions: OFF",
+                suggestionsOn
+            ) { listener?.onToggleSuggestions() },
             MenuPillSpec(
                 R.drawable.ic_numbers,
                 if (numberRowOn) "Numbers: ON" else "Numbers: OFF",

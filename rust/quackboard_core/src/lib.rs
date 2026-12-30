@@ -41,10 +41,15 @@ pub extern "system" fn Java_com_quackboard_ime_NativeEngine_nativeSuggest<'local
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     prefix: JString<'local>,
+    prev_word: JString<'local>,
     lang: JString<'local>,
     max_results: jint,
 ) -> jstring {
     let prefix_str: String = match env.get_string(&prefix) {
+        Ok(s) => s.into(),
+        Err(_) => String::new(),
+    };
+    let prev_str: String = match env.get_string(&prev_word) {
         Ok(s) => s.into(),
         Err(_) => String::new(),
     };
@@ -54,9 +59,12 @@ pub extern "system" fn Java_com_quackboard_ime_NativeEngine_nativeSuggest<'local
     };
 
     let joined = if let Ok(guard) = state().lock() {
-        let items = guard
-            .dictionary
-            .suggest(&prefix_str, &lang_str, max_results.max(0) as usize);
+        let items = guard.dictionary.suggest_with_context(
+            &prefix_str,
+            &prev_str,
+            &lang_str,
+            max_results.max(0) as usize,
+        );
         items.join("\n")
     } else {
         String::new()

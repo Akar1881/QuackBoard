@@ -19,8 +19,9 @@ import com.quackboard.ime.R
 import com.quackboard.ime.model.KeyboardTheme
 
 /**
- * Gboard-style Emoji Picker with categorized tabs, recents, live keyword search,
- * smooth RecyclerView grid, ABC return button, and Backspace.
+ * Tall, dense Gboard-style Emoji Picker with newer Unicode 14/15/15.1 emojis,
+ * 9-column crowded grid, generous scrollable emoji viewport, monochrome Recents & Backspace icons,
+ * and configurable startup tab (Smileys first by default; Recents optional in Settings).
  */
 class EmojiPanelView(context: Context) : LinearLayout(context) {
 
@@ -44,59 +45,91 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
     private data class EmojiCategory(val icon: String, val name: String, val emojis: List<String>)
 
     private val categories: List<EmojiCategory> = listOf(
-        EmojiCategory("🕒", "Recents", emptyList()),
+        EmojiCategory("", "Recents", emptyList()),
         EmojiCategory("😀", "Smileys", listOf(
-            "😀","😃","😄","😁","😆","😅","🤣","😂","🙂","🙃","😉","😊","😇","🥰","😍","🤩","😘","😗","😚","😙",
-            "🥲","😋","😛","😜","🤪","😝","🤑","🤗","🤭","🤫","🤔","🫡","🤐","🤨","😐","😑","😶","😏","😒","🙄",
-            "😬","😮‍💨","🤥","😌","😔","😪","🤤","😴","😷","🤒","🤕","🤢","🤮","🤧","🥵","🥶","🥴","😵","🤯","🤠",
-            "🥳","🥸","😎","🤓","🧐","😕","🫤","😟","🙁","☹️","😮","😯","😲","😳","🥺","🥹","😦","😧","😨","😰",
-            "😥","😢","😭","😱","😖","😣","😞","😓","😩","😫","🥱","😤","😡","😠","🤬","😈","👿","💀","☠️","💩",
-            "🤡","👹","👺","👻","👽","👾","🤖"
+            "😀","😃","😄","😁","😆","😅","🤣","😂","🙂","🙃","🫠","😉","😊","😇","🥰","😍","🤩","😘","😗","☺️",
+            "😚","😙","🥲","😋","😛","😜","🤪","😝","🤑","🤗","🤭","🫢","🫣","🤫","🤔","🫡","🤐","🤨","😐","😑",
+            "😶","🫥","😶‍🌫️","😏","😒","🙄","😬","😮‍💨","🤥","🫨","🙂‍↔️","🙂‍↕️","😌","😔","😪","🤤","😴","😷","🤒","🤕",
+            "🤢","🤮","🤧","🥵","🥶","🥴","😵","😵‍💫","🤯","🤠","🥳","🥸","😎","🤓","🧐","😕","🫤","😟","🙁","☹️",
+            "😮","😯","😲","😳","🥺","🥹","😦","😧","😨","😰","😥","😢","😭","😱","😖","😣","😞","😓","😩","😫",
+            "🥱","😤","😡","😠","🤬","😈","👿","💀","☠️","💩","🤡","👹","👺","👻","👽","👾","🤖","😺","😸","😹",
+            "😻","😼","😽","🙀","😿","😾","💋","💌","💘","💝","💖","💗","💓","💞","💕","💟","❣️","💔","❤️‍🔥","❤️‍🩹",
+            "❤️","🩷","🧡","💛","💚","💙","🩵","💜","🤎","🖤","🩶","🤍","💯","💢","💥","💫","💦","💨","🕳️","🫧"
         )),
         EmojiCategory("👋", "People", listOf(
-            "👋","🤚","🖐️","✋","🖖","🫱","🫲","👌","🤌","🤏","✌️","🤞","🫰","🤟","🤘","🤙","👈","👉","👆","👇",
-            "☝️","👍","👎","✊","👊","🤛","🤜","👏","🙌","🫶","👐","🤲","🤝","🙏","✍️","💅","💪","🦾","👀","👁️",
-            "🧠","🫀","👤","👥","👶","🧒","👦","👧","🧑","👨","👩","🧓","👴","👵","👮","🕵️","👷","🤴","👸","👳",
-            "🧕","🤵","👰","🤰","👼","🎅","🦸","🦹","🧙","🧚","🧛","🧜","🧝","🏃","💃","🕺","🧘","🫂"
+            "👋","🤚","🖐️","✋","🖖","🫱","🫲","🫳","🫴","🫷","🫸","👌","🤌","🤏","✌️","🤞","🫰","🤟","🤘","🤙",
+            "👈","👉","👆","🖕","👇","☝️","🫵","👍","👎","✊","👊","🤛","🤜","👏","🙌","🫶","👐","🤲","🤝","🙏",
+            "✍️","💅","🤳","💪","🦾","🦿","🦵","🦶","👂","🦻","👃","🧠","🫀","🫁","🦷","🦴","👀","👁️","👅","👄",
+            "🫦","👶","🧒","👦","👧","🧑","👱","👨","🧔","👩","🧓","👴","👵","🙍","🙎","🙅","🙆","💁","🙋","🧏",
+            "🙇","🤦","🤷","👮","🕵️","💂","🥷","👷","🫅","🤴","👸","👳","👲","🧕","🤵","👰","🤰","🫃","🫄","🤱",
+            "👼","🎅","🤶","🦸","🦹","🧙","🧚","🧛","🧜","🧝","🧞","🧟","🧌","💆","💇","🚶","🧍","🧎","🏃","💃",
+            "🕺","🕴️","👯","🧖","🧗","🤺","🏇","⛷️","🏂","🏌️","🏄","🚣","🏊","⛹️","🏋️","🚴","🚵","🤸","🤼","🤽",
+            "🤾","🤹","🧘","🛀","🛌","🧑‍🤝‍🧑","👭","👫","👬","💏","💑","🫂","👪","🗣️","👤","👥","👣"
         )),
         EmojiCategory("🦆", "Animals", listOf(
-            "🦆","🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐻‍❄️","🐨","🐯","🦁","🐮","🐷","🐸","🐵","🙈","🙉","🙊",
-            "🐔","🐧","🐦","🐤","🐣","🦅","🦉","🦇","🐺","🐗","🐴","🦄","🐝","🪱","🐛","🦋","🐌","🐞","🐜","🐢",
-            "🐍","🦎","🦖","🦕","🐙","🦑","🦐","🦞","🦀","🐠","🐟","🐬","🐳","🐋","🦈","🐊","🐘","🦒","🦓","🐪",
-            "🌸","💐","🌷","🌹","🌺","🌻","🌼","🌱","🌿","☘️","🍀","🍁","🍂","🍃","🌍","🌙","⭐","🌟","✨","🔥","💧","🌈"
+            "🦆","🪿","🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐻‍❄️","🐨","🐯","🦁","🐮","🐷","🐽","🐸","🐵","🙈",
+            "🙉","🙊","🐒","🐔","🐧","🐦","🐦‍⬛","🐦‍🔥","🐤","🐣","🐥","🦅","🦉","🦇","🐺","🐗","🐴","🦄","🐝","🪱",
+            "🐛","🦋","🐌","🐞","🐜","🪰","🪲","🪳","🦟","🦗","🕷️","🕸️","🦂","🐢","🐍","🦎","🦖","🦕","🐙","🦑",
+            "🦐","🦞","🦀","🪼","🪸","🐡","🐠","🐟","🐬","🐳","🐋","🦈","🐊","🐅","🐆","🦓","🦍","🦧","🦣","🐘",
+            "🦛","🦏","🐪","🐫","🦒","🦘","🦬","🐃","🐂","🐄","🐎","🐖","🐏","🐑","🦙","🐐","🦌","🫎","🐕","🐩",
+            "🐈","🐓","🦃","🦤","🦚","🦜","🪽","🦢","🦩","🕊️","🐇","🦝","🦨","🦡","🦫","🦦","🦥","🐁","🐀","🐿️",
+            "🦔","🐾","🐉","🐲","🌵","🎄","🌲","🌳","🌴","🪵","🌱","🌿","☘️","🍀","🎍","🪴","🎋","🍃","🍂","🍁",
+            "🪺","🪹","🍄","🍄‍🟫","🐚","🪨","🌾","💐","🌷","🌹","🥀","🪷","🌺","🌸","🌼","🌻","🪻","🌞","🌝","🌛",
+            "🌜","🌚","🌕","🌖","🌗","🌘","🌑","🌒","🌓","🌔","🌙","🌎","🌍","🌏","🪐","💫","⭐","🌟","✨","⚡",
+            "☄️","💥","🔥","🌪️","🌈","☀️","🌤️","⛅","🌥️","☁️","🌦️","🌧️","⛈️","🌩️","🌨️","❄️","☃️","⛄","🌬️","💧"
         )),
         EmojiCategory("🍕", "Food", listOf(
-            "🍏","🍎","🍐","🍊","🍋","🍌","🍉","🍇","🍓","🫐","🍈","🍒","🍑","🥭","🍍","🥥","🥝","🍅","🥑","🥦",
-            "🌶️","🌽","🥕","🧄","🧅","🥔","🍠","🥐","🥖","🍞","🧀","🥚","🍳","🥞","🧇","🥓","🥩","🍗","🍖","🌭",
-            "🍔","🍟","🍕","🫓","🥪","🥙","🧆","🌮","🌯","🥗","🍝","🍜","🍲","🍛","🍣","🍱","🥟","🍤","🍙","🍚",
-            "🍨","🍧","🍦","🥧","🧁","🍰","🎂","🍮","🍭","🍬","🍫","🍿","🍩","🍪","☕","🍵","🧃","🥤","🧋","🍺","🍷","🥂"
+            "🍏","🍎","🍐","🍊","🍋","🍋‍🟩","🍌","🍉","🍇","🍓","🫐","🍈","🍒","🍑","🥭","🍍","🥥","🥝","🍅","🍆",
+            "🥑","🥦","🥬","🥒","🌶️","🫑","🌽","🥕","🫒","🧄","🧅","🥔","🍠","🫚","🫛","🥐","🥯","🍞","🥖","🥨",
+            "🧀","🥚","🍳","🧈","🥞","🧇","🥓","🥩","🍗","🍖","🦴","🌭","🍔","🍟","🍕","🫓","🥪","🥙","🧆","🌮",
+            "🌯","🫔","🥗","🥘","🫕","🥫","🍝","🍜","🍲","🍛","🍣","🍱","🥟","🦪","🍤","🍙","🍚","🍘","🍥","🥠",
+            "🥮","🍢","🍡","🍧","🍨","🍦","🥧","🧁","🍰","🎂","🍮","🍭","🍬","🍫","🍿","🍩","🍪","🌰","🥜","🫘",
+            "🍯","🥛","🍼","🫖","☕","🍵","🧃","🥤","🧋","🫙","🍶","🍺","🍻","🥂","🍷","🫗","🥃","🍸","🍹","🧉",
+            "🍾","🧊","🥄","🍴","🍽️","🥣","🥡","🥢","🧂"
         )),
         EmojiCategory("✈️", "Travel", listOf(
-            "🚗","🚕","🚙","🚌","🚎","🏎️","🚓","🚑","🚒","🚐","🛻","🚚","🚛","🚜","🛵","🏍️","🚲","🛴","🚨","🚔",
-            "🚆","🚇","🚈","🚉","✈️","🛫","🛬","🛩️","🚀","🛸","🚁","⛵","🚤","🛳️","⛴️","🚢","⚓","🗺️","🧭","🏔️",
-            "⛰️","🌋","🗻","🏕️","🏖️","🏜️","🏝️","🏟️","🏛️","🏗️","🏘️","🏠","🏡","🏢","🏥","🏦","🏨","🏪","🏫","🕌",
-            "🌅","🌄","🌠","🎇","🎆","🌇","🌆","🏙️","🌃","🌌","🌉","🌁"
+            "🚗","🚕","🚙","🚌","🚎","🏎️","🚓","🚑","🚒","🚐","🛻","🚚","🚛","🚜","🦯","🦽","🦼","🛴","🚲","🛵",
+            "🏍️","🛺","🚨","🚔","🚍","🚘","🚖","🛞","🚡","🚠","🚟","🚃","🚋","🚞","🚝","🚄","🚅","🚈","🚂","🚆",
+            "🚇","🚊","🚉","✈️","🛫","🛬","🛩️","💺","🛰️","🚀","🛸","🚁","🛶","⛵","🚤","🛥️","🛳️","⛴️","🚢","⚓",
+            "🪝","⛽","🚧","🚦","🚥","🚏","🗺️","🗿","🗽","🗼","🏰","🏯","🏟️","🎡","🎢","🎠","⛲","⛱️","🏖️","🏝️",
+            "🏜️","🌋","⛰️","🏔️","🗻","🏕️","⛺","🛖","🏠","🏡","🏘️","🏚️","🏗️","🏭","🏢","🏬","🏣","🏤","🏥","🏦",
+            "🏨","🏪","🏫","🏩","💒","🏛️","⛪","🕌","🕍","🛕","🕋","⛩️","🛤️","🛣️","🗾","🎑","🏞️","🌅","🌄","🌠",
+            "🎇","🎆","🌇","🌆","🏙️","🌃","🌌","🌉","🌁"
         )),
         EmojiCategory("⚽", "Activities", listOf(
-            "⚽","🏀","🏈","⚾","🥎","🎾","🏐","🏉","🎱","🏓","🏸","🏒","🥊","🥋","🥅","⛳","⛸️","🎿","🛹","🛼",
-            "🏆","🥇","🥈","🥉","🏅","🎖️","🎫","🎟️","🎪","🎭","🎨","🎬","🎤","🎧","🎼","🎹","🥁","🎷","🎺","🎸",
-            "🎻","🎲","♟️","🎯","🎳","🎮","🕹️","🎰","🧩","🎉","🎊","🎈","🎁","🎀","🕯️","🪔"
+            "⚽","🏀","🏈","⚾","🥎","🎾","🏐","🏉","🥏","🎱","🪀","🏓","🏸","🏒","🏑","🥍","🏏","🪃","🥅","⛳",
+            "🪁","🏹","🎣","🤿","🥊","🥋","🎽","🛹","🛼","🛷","⛸️","🥌","🎿","⛷️","🏂","🪂","🏆","🥇","🥈","🥉",
+            "🏅","🎖️","🏵️","🎗️","🎫","🎟️","🎪","🤹","🎭","🩰","🎨","🎬","🎤","🎧","🎼","🎹","🥁","🪘","🎷","🎺",
+            "🪗","🎸","🪕","🎻","🪈","🪇","🎲","♟️","🎯","🎳","🎮","🕹️","🎰","🧩","🎉","🎊","🎈","🎁","🎀","🪅",
+            "🪩","🕯️","🪔","🧧","🎆","🎇","🧨","✨","🎃","🎄","🎋","🎍","🎎","🎏","🎐","🎑"
         )),
         EmojiCategory("💡", "Objects", listOf(
-            "⌚","📱","📲","💻","⌨️","🖥️","🖨️","🖱️","💾","💿","📀","📷","📸","📹","🎥","📞","☎️","📺","📻","🎙️",
-            "⏰","⏱️","⏲️","🕰️","🔋","🔌","💡","🔦","🕯️","💸","💵","💴","💶","💷","💰","💳","💎","⚖️","🔧","🔨",
-            "⚒️","🛠️","⛏️","🔩","⚙️","🧲","🔫","💣","🧨","🔪","⚔️","🛡️","🔑","🗝️","🔒","🔓","📌","📍","📎","✂️",
-            "📝","✏️","✒️","🖊️","🖌️","📚","📖","🔖","🏷️","📦","📫","📮","✉️","📧","📨","📩","📤","📥","🗑️"
-        )),
+            "⌚","📱","📲","💻","⌨️","🖥️","🖨️","🖱️","🖲️","🕹️","🗜️","💽","💾","💿","📀","📼","📷","📸","📹","🎥",
+            "📽️","🎞️","📞","☎️","📟","📠","📺","📻","🎙️","🎚️","🎛️","🧭","⏱️","⏲️","⏰","🕰️","⌛","⏳","📡","🔋",
+            "🪫","🔌","💡","🔦","🕯️","🧯","🛢️","💸","💵","💴","💶","💷","🪙","💰","💳","💎","⚖️","🪜","🧰","🪛",
+            "🔧","🔨","⚒️","🛠️","⛏️"," carpentry","🔩","⚙️","🪤","🧱","⛓️","⛓️‍💥","🧲","🔫","💣","🧨","🪓","🔪","🗡️","⚔️",
+            "🛡️","🚬","⚰️","🪦","⚱️","🏺","🔮","📿","🧿","🪬","💈","⚗️","🔭","🔬","🕳️","🩹","🩺","🩻","💊","💉",
+            "🩸","🧬","🦠","🧫","🧪","🌡️","🧹","🪠","🧺","🧻","🚽","🚰","🚿","🛁","🧼","🪥","🪒","🧽","🪣","🧴",
+            "🛎️","🔑","🗝️","🚪","🪑","🛋️","🛏️","🛌","🧸","🪆","🖼️","🪞","🪟","🛍️","🛒","🎁","🎈","🎏","🎀","🪄",
+            "📌","📍","📎","🖇️","📏","📐","✂️","🗃️","🗄️","🗑️","🔒","🔓","🔏","🔐","📝","✏️","✒️","🖊️","🖌️","🖍️",
+            "📚","📖","🔖","🏷️","📦","📫","📮","✉️","📧","📨","📩","📤","📥","📄","📃","📑","📊","📈","📉","📆"
+        ).filter { !it.contains(" ") }),
         EmojiCategory("❤️", "Symbols", listOf(
-            "❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❤️‍🔥","💕","💞","💓","💗","💖","💘","💝","💟","☮️",
-            "✝️","☪️","🕉️","☸️","✡️","🔯","🕎","☯️","☦️","🛐","⛎","♈","♉","♊","♋","♌","♍","♎","♏","♐",
-            "♑","♒","♓","🆔","⚛️","☢️","☣️","📴","📳","✅","☑️","✔️","❌","❎","➕","➖","➗","✖️","♾️","‼️",
-            "⁉️","❓","❔","❕","❗","〰️","💯","🔴","🟠","🟡","🟢","🔵","🟣","⚫","⚪","🟤","🔺","🔻","🔸","🔹"
+            "❤️","🩷","🧡","💛","💚","💙","🩵","💜","🖤","🩶","🤍","🤎","💔","❤️‍🔥","❤️‍🩹","❣️","💕","💞","💓","💗",
+            "💖","💘","💝","💟","☮️","✝️","☪️","🕉️","☸️","✡️","🔯","🕎","☯️","☦️","🛐","⛎","♈","♉","♊","♋",
+            "♌","♍","♎","♏","♐","♑","♒","♓","🆔","⚛️","☢️","☣️","📴","📳","🈶","🈚","🈸","🈺","🈷️","✴️",
+            "🆚","💮","🉐","㊙️","㊗️","🈴","🈵","🈹","🈲","🅰️","🅱️","🆎","🆑","🅾️","🆘","❌","⭕","🛑","⛔","📛",
+            "🚫","💯","💢","♨️","🚷","🚯","🚳","🚱","🔞","📵","🚭","❗","❕","❓","❔","‼️","⁉️","🔅","🔆","〽️",
+            "⚠️","🚸","🔱","⚜️","🔰","♻️","✅","🈯","💹","❇️","✳️","❎","🌐","💠","Ⓜ️","🌀","💤","🏧","🚾","♿",
+            "🅿️","🛗","🈳","🈂️","🛂","🛃","🛄","🛅","🛜","🚹","🚺","🚼","⚧️","🚻","🚮","🎦","📶","🈁","🔣","ℹ️",
+            "🔤","🔡","🔠","🆖","🆗","🆙","🆒","🆕","🆓","0️⃣","1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣","🔟",
+            "🔴","🟠","🟡","🟢","🔵","🟣","🟤","⚫","⚪","🟥","🟧","🟨","🟩","🟦","🟪","🟫","⬛","⬜","🔺","🔻"
         )),
         EmojiCategory("🏁", "Flags", listOf(
             "🏁","🚩","🎌","🏴","🏳️","🏳️‍🌈","🏳️‍⚧️","🏴‍☠️","🇮🇶","🇬🇧","🇺🇸","🇨🇦","🇩🇪","🇫🇷","🇮🇹","🇪🇸","🇳🇱","🇸🇪","🇳🇴","🇫🇮",
-            "🇨🇭","🇦🇹","🇧🇪","🇵🇱","🇹🇷","🇮🇷","🇸🇾","🇯🇴","🇱🇧","🇪🇬","🇸🇦","🇦🇪","🇶🇦","🇰🇼","🇯🇵","🇰🇷","🇨🇳","🇮🇳","🇧🇷","🇦🇺"
+            "🇩🇰","🇨🇭","🇦🇹","🇧🇪","🇵🇱","🇵🇹","🇬🇷","🇨🇿","🇭🇺","🇷🇴","🇺🇦","🇹🇷","🇮🇷","🇸🇾","🇯🇴","🇱🇧","🇵🇸","🇪🇬","🇸🇦","🇦🇪",
+            "🇶🇦","🇰🇼","🇧🇭","🇴🇲","🇾🇪","🇲🇦","🇩🇿","🇹🇳","🇱🇾","🇯🇵","🇰🇷","🇨🇳","🇮🇳","🇵🇰","🇧🇩","🇮🇩","🇲🇾","🇹🇭","🇻🇳","🇵🇭",
+            "🇦🇺","🇳🇿","🇧🇷","🇦🇷","🇲🇽","🇨🇴","🇨🇱","🇵🇪","🇿🇦","🇳🇬","🇰🇪","🇪🇹"
         ))
     )
 
@@ -104,16 +137,17 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
 
     init {
         orientation = VERTICAL
-        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(276))
+        // Taller emoji panel so the scrollable emoji grid has generous viewing room
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(348))
 
-        // Search bar
+        // Compact Search bar
         searchInput = EditText(context).apply {
-            hint = "Search emojis (smile, duck, heart, food...)"
+            hint = "Search emojis..."
             isSingleLine = true
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply {
-                setMargins(dp(10), dp(6), dp(10), dp(6))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(34)).apply {
+                setMargins(dp(10), dp(4), dp(10), dp(4))
             }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -129,17 +163,17 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
         categoryBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(34))
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(32))
             setPadding(dp(4), 0, dp(4), 0)
         }
         addView(categoryBar)
 
-        // Emoji grid
+        // Dense 9-column scrollable emoji grid (~242dp of scrolling space!)
         recyclerView = RecyclerView(context).apply {
-            layoutManager = GridLayoutManager(context, 8)
+            layoutManager = GridLayoutManager(context, 9)
             adapter = this@EmojiPanelView.adapter
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
-            setPadding(dp(6), dp(2), dp(6), dp(2))
+            setPadding(dp(4), dp(2), dp(4), dp(2))
             clipToPadding = false
         }
         addView(recyclerView)
@@ -148,21 +182,21 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
         bottomBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(40))
-            setPadding(dp(10), dp(4), dp(10), dp(6))
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(38))
+            setPadding(dp(10), dp(3), dp(10), dp(5))
         }
         val abcBtn = TextView(context).apply {
             text = "ABC"
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            layoutParams = LayoutParams(dp(64), dp(32))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            layoutParams = LayoutParams(dp(64), dp(30))
             setOnClickListener { listener?.onCloseEmoji() }
         }
         val spacer = View(context).apply { layoutParams = LayoutParams(0, 1, 1f) }
         val bsBtn = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            layoutParams = LayoutParams(dp(56), dp(32))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            layoutParams = LayoutParams(dp(56), dp(30))
             setOnClickListener { listener?.onBackspace() }
         }
         bottomBar.addView(abcBtn)
@@ -171,7 +205,17 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
         addView(bottomBar)
 
         applyTheme(theme)
-        selectCategory(if (getRecents().isNotEmpty()) 0 else 1)
+        selectCategory(1) // Default to Smileys (first emoji tab)
+    }
+
+    /**
+     * Called each time the Emoji panel is opened so it respects the user's
+     * "Open Recents First" setting (false by default -> always opens Smileys first).
+     */
+    fun onPanelOpened(openRecentsFirst: Boolean) {
+        searchInput.setText("")
+        val target = if (openRecentsFirst && getRecents().isNotEmpty()) 0 else 1
+        selectCategory(target)
     }
 
     fun applyTheme(newTheme: KeyboardTheme) {
@@ -180,7 +224,7 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
         searchInput.setTextColor(theme.keyText)
         searchInput.setHintTextColor(theme.hintText)
         searchInput.background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
+            cornerRadius = dp(17).toFloat()
             setColor(theme.pillBg)
         }
         bottomBar.setBackgroundColor(theme.keyboardBg)
@@ -189,7 +233,7 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
             if (child is TextView) {
                 child.setTextColor(theme.keyText)
                 child.background = GradientDrawable().apply {
-                    cornerRadius = dp(16).toFloat()
+                    cornerRadius = dp(15).toFloat()
                     setColor(theme.specialKeyBg)
                 }
             } else if (child is ImageView) {
@@ -199,7 +243,7 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
                     }
                 )
                 child.background = GradientDrawable().apply {
-                    cornerRadius = dp(16).toFloat()
+                    cornerRadius = dp(15).toFloat()
                     setColor(theme.specialKeyBg)
                 }
             }
@@ -210,18 +254,38 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
     private fun rebuildCategoryBar() {
         categoryBar.removeAllViews()
         categories.forEachIndexed { idx, cat ->
-            val tab = TextView(context).apply {
-                text = cat.icon
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-                layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
-                alpha = if (idx == activeCategoryIndex) 1.0f else 0.55f
-                setOnClickListener {
-                    searchInput.setText("")
-                    selectCategory(idx)
+            val isActive = idx == activeCategoryIndex
+            if (idx == 0) {
+                // Monochrome history icon for Recents tab (no clock emoji!)
+                val tab = ImageView(context).apply {
+                    setImageDrawable(
+                        ContextCompat.getDrawable(context, R.drawable.ic_history)?.mutate()?.apply {
+                            setTint(if (isActive) theme.accentColor else theme.hintText)
+                        }
+                    )
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    setPadding(dp(6), dp(6), dp(6), dp(6))
+                    layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+                    setOnClickListener {
+                        searchInput.setText("")
+                        selectCategory(0)
+                    }
                 }
+                categoryBar.addView(tab)
+            } else {
+                val tab = TextView(context).apply {
+                    text = cat.icon
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+                    alpha = if (isActive) 1.0f else 0.5f
+                    setOnClickListener {
+                        searchInput.setText("")
+                        selectCategory(idx)
+                    }
+                }
+                categoryBar.addView(tab)
             }
-            categoryBar.addView(tab)
         }
     }
 
@@ -243,15 +307,15 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
             .filter { it.name.lowercase().contains(q) }
             .flatMap { it.emojis }
             .ifEmpty {
-                // Simple keyword mapping for common searches
                 when {
-                    q.contains("heart") || q.contains("love") -> listOf("❤️","🧡","💛","💚","💙","💜","🖤","🤍","💕","💖","😍","🥰","😘")
-                    q.contains("duck") || q.contains("bird") -> listOf("🦆","🐤","🐣","🦅","🦉","🐦","🐧")
+                    q.contains("heart") || q.contains("love") -> listOf("❤️","🩷","🧡","💛","💚","💙","🩵","💜","🖤","🩶","🤍","💕","💖","😍","🥰","😘","🫶")
+                    q.contains("duck") || q.contains("bird") -> listOf("🦆","🪿","🐤","🐣","🦅","🦉","🐦","🐦‍⬛","🐦‍🔥","🐧","🪽")
                     q.contains("laugh") || q.contains("lol") -> listOf("😂","🤣","😆","😁","😄","😅")
-                    q.contains("cry") || q.contains("sad") -> listOf("😢","😭","😔","😞","🥺","💔")
+                    q.contains("cry") || q.contains("sad") -> listOf("😢","😭","😔","😞","🥺","🥹","💔")
                     q.contains("fire") || q.contains("hot") -> listOf("🔥","❤️‍🔥","🥵","☀️","💥")
-                    q.contains("ok") || q.contains("good") || q.contains("yes") -> listOf("👍","👌","✅","✔️","💯","👏","🙌")
-                    else -> categories.drop(1).flatMap { it.emojis }.take(40)
+                    q.contains("ok") || q.contains("good") || q.contains("yes") -> listOf("👍","👌","✅","✔️","💯","👏","🙌","🫡")
+                    q.contains("melt") || q.contains("new") -> listOf("🫠","🫡","🫢","🫣","🫤","🫥","🫨","🥹","🫶","🩷","🩵","🩶","🫧","🪿","🪼","🐦‍🔥")
+                    else -> categories.drop(1).flatMap { it.emojis }.take(54)
                 }
             }
         adapter.submit(matched)
@@ -266,7 +330,7 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
         val list = getRecents().toMutableList()
         list.remove(emoji)
         list.add(0, emoji)
-        sp.edit().putString("recents", list.take(32).joinToString(",")).apply()
+        sp.edit().putString("recents", list.take(45).joinToString(",")).apply()
     }
 
     private inner class EmojiAdapter : RecyclerView.Adapter<EmojiAdapter.VH>() {
@@ -282,8 +346,8 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val tv = TextView(parent.context).apply {
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36))
             }
             return VH(tv)
         }

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-/// Fast in-memory suggestion, auto-correct (autofill), next-word, and learning engine
+/// Fast in-memory context-aware suggestion, safe auto-correct, next-word, and learning engine
 /// for Kurdish Sorani (`ckb`) and English (`en`).
 pub struct DictionaryEngine {
     en_words: Vec<(&'static str, u32)>,
@@ -15,12 +15,12 @@ impl DictionaryEngine {
             en_words: EN_CORE_WORDS
                 .iter()
                 .enumerate()
-                .map(|(i, &w)| (w, 10_000u32.saturating_sub(i as u32 * 8)))
+                .map(|(i, &w)| (w, 12_000u32.saturating_sub(i as u32 * 5)))
                 .collect(),
             ckb_words: CKB_CORE_WORDS
                 .iter()
                 .enumerate()
-                .map(|(i, &w)| (w, 10_000u32.saturating_sub(i as u32 * 8)))
+                .map(|(i, &w)| (w, 12_000u32.saturating_sub(i as u32 * 5)))
                 .collect(),
             user_en: HashMap::new(),
             user_ckb: HashMap::new(),
@@ -46,8 +46,16 @@ impl DictionaryEngine {
         *count = count.saturating_add(1);
     }
 
-    /// Exact table-based auto-correction (contractions & high-confidence typos like `im` -> `I'm`).
-    fn exact_auto_correct(&self, trimmed: &str, lang: &str) -> Option<String> {
+    /// Safe auto-correction on Space/punctuation:
+    /// ONLY corrects explicit, high-confidence contractions & unambiguous typos
+    /// (e.g. `im` -> `I'm`, `dont` -> `don't`, `teh` -> `the`, `سلاو` -> `سڵاو`).
+    /// NEVER hijacks valid or unknown words via blind edit-distance (e.g. never turns `must` into `just`).
+    pub fn auto_correct(&self, word: &str, lang: &str) -> Option<String> {
+        let trimmed = word.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+
         if lang == "ckb" {
             for &(from, to) in CKB_AUTOCORRECT {
                 if trimmed == from {
@@ -81,51 +89,15 @@ impl DictionaryEngine {
         None
     }
 
-    /// Returns a Gboard-style auto-correction for a completed word (e.g. `im` -> `I'm`, `dont` -> `don't`, `سلاو` -> `سڵاو`).
-    /// Returns `None` if the word is already valid or no confident correction exists.
-    pub fn auto_correct(&self, word: &str, lang: &str) -> Option<String> {
-        let trimmed = word.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-
-        if let Some(exact) = self.exact_auto_correct(trimmed, lang) {
-            return Some(exact);
-        }
-
-        if lang == "ckb" {
-            return None;
-        }
-
-        let lower = trimmed.to_lowercase();
-        let first_upper = trimmed.chars().next().map(|c| c.is_uppercase()).unwrap_or(false);
-
-        // If already a known word, don't auto-correct
-        if self.user_en.contains_key(&lower) || self.en_words.iter().any(|&(w, _)| w.eq_ignore_ascii_case(&lower)) {
-            return None;
-        }
-
-        // Edit-distance-1 typo correction for words >= 4 chars
-        if lower.chars().count() >= 4 {
-            let mut best: Option<(&'static str, u32)> = None;
-            for &(dict_word, score) in &self.en_words {
-                if is_edit_distance_one(&lower, dict_word) {
-                    if best.map(|(_, s)| score > s).unwrap_or(true) {
-                        best = Some((dict_word, score));
-                    }
-                }
-            }
-            if let Some((w, _)) = best {
-                return Some(format_case(w, first_upper));
-            }
-        }
-
-        None
-    }
-
-    /// Returns top Gboard-style suggestions for the current word being typed.
-    /// The first item is the primary (center) suggestion.
-    pub fn suggest(&self, prefix: &str, lang: &str, max_results: usize) -> Vec<String> {
+    /// Returns the 3 closest, context-aware suggestions for the current word being typed.
+    /// Uses `prev_word` for grammar/plural agreement (e.g. `ten` + `year` -> `years`).
+    pub fn suggest_with_context(
+        &self,
+        prefix: &str,
+        prev_word: &str,
+        lang: &str,
+        max_results: usize,
+    ) -> Vec<String> {
         let trimmed = prefix.trim();
         if trimmed.is_empty() || max_results == 0 {
             return Vec::new();
@@ -143,55 +115,78 @@ impl DictionaryEngine {
                 .next()
                 .map(|c| c.is_uppercase())
                 .unwrap_or(false);
+        let expect_plural = !is_ckb && is_plural_determiner(prev_word);
 
-        let mut scored: Vec<(String, u32)> = Vec::with_capacity(16);
+        let mut scored: Vec<(String, u32)> = Vec::with_capacity(20);
 
-        // 1. Highest priority: exact contraction/typo match (e.g. `im` -> `I'm`)
-        if let Some(correction) = self.exact_auto_correct(trimmed, lang) {
-            scored.push((correction, 50_000));
+        // 1. Explicit contraction/typo match (e.g. `im` -> `I'm`)
+        if let Some(correction) = self.auto_correct(trimmed, lang) {
+            scored.push((correction, 60_000));
         }
 
-        // 2. User-learned words
+        // 2. Grammar/context plural boost (e.g. "ten" + "year" -> "years", "five" + "day" -> "days")
+        if expect_plural && query.len() >= 2 {
+            let plural_s = format!("{query}s");
+            let plural_es = format!("{query}es");
+            for &(word, _) in &self.en_words {
+                let wl = word.to_lowercase();
+                if wl == plural_s || wl == plural_es {
+                    let cand = format_case(word, preserve_cap);
+                    if !scored.iter().any(|(w, _)| w.eq_ignore_ascii_case(&cand)) {
+                        scored.push((cand, 55_000));
+                    }
+                }
+            }
+        }
+
+        // 3. User-learned words starting with query
         let user_map = if is_ckb { &self.user_ckb } else { &self.user_en };
         for (word, &freq) in user_map {
             if word.starts_with(&query) {
                 let candidate = format_case(word, preserve_cap);
                 if !scored.iter().any(|(w, _)| w == &candidate) {
-                    let boost = 25_000u32.saturating_add(freq.saturating_mul(500));
+                    let boost = 30_000u32.saturating_add(freq.saturating_mul(500));
                     scored.push((candidate, boost));
                 }
             }
         }
 
-        // 3. Core dictionary prefix matches
+        // 4. Core dictionary prefix matches (prioritizing exact & shortest/closest completions)
         let base_list = if is_ckb { &self.ckb_words } else { &self.en_words };
-        for &(word, score) in base_list {
+        for &(word, base_score) in base_list {
             let matches = if is_ckb {
                 word.starts_with(&query)
             } else {
                 word.to_lowercase().starts_with(&query)
             };
             if matches {
-                let candidate = if !is_ckb && word.starts_with('I') && (word == "I" || word.starts_with("I'")) {
+                let candidate = if !is_ckb && (word == "I" || word.starts_with("I'")) {
                     word.to_string()
                 } else {
                     format_case(word, preserve_cap)
                 };
                 if !scored.iter().any(|(w, _)| w == &candidate) {
-                    let exact_bonus = if word.eq_ignore_ascii_case(&query) { 6_000 } else { 0 };
-                    scored.push((candidate, score.saturating_add(exact_bonus)));
+                    let extra_len = word.chars().count().saturating_sub(query.chars().count()) as u32;
+                    let exact_bonus = if extra_len == 0 { 10_000 } else { 0 };
+                    let closeness_bonus = 4_000u32.saturating_sub(extra_len.saturating_mul(600));
+                    let plural_bonus = if expect_plural && word.ends_with('s') { 8_000 } else { 0 };
+                    let total = base_score
+                        .saturating_add(exact_bonus)
+                        .saturating_add(closeness_bonus)
+                        .saturating_add(plural_bonus);
+                    scored.push((candidate, total));
                 }
             }
         }
 
-        // 4. Lightweight edit-distance-1 fallback for typo tolerance
+        // 5. Optional typo suggestions ONLY if fewer than max_results prefix matches exist
         if scored.len() < max_results && query.chars().count() >= 3 {
             for &(word, score) in base_list {
                 let cmp_word = if is_ckb { word.to_string() } else { word.to_lowercase() };
                 if is_edit_distance_one(&query, &cmp_word) {
                     let candidate = format_case(word, preserve_cap);
                     if !scored.iter().any(|(w, _)| w == &candidate) {
-                        scored.push((candidate, score / 3));
+                        scored.push((candidate, score / 4));
                     }
                 }
             }
@@ -223,6 +218,22 @@ impl DictionaryEngine {
         }
         Vec::new()
     }
+}
+
+fn is_plural_determiner(prev_word: &str) -> bool {
+    let p = prev_word.trim().to_lowercase();
+    if p.is_empty() {
+        return false;
+    }
+    if let Ok(n) = p.parse::<i64>() {
+        return n != 1 && n != -1;
+    }
+    matches!(
+        p.as_str(),
+        "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten"
+            | "eleven" | "twelve" | "fifteen" | "twenty" | "thirty" | "fifty" | "hundred"
+            | "many" | "few" | "several" | "multiple" | "couple" | "both" | "these" | "those"
+    )
 }
 
 fn format_case(word: &str, capitalize_first: bool) -> String {
@@ -270,7 +281,7 @@ fn is_edit_distance_one(a: &str, b: &str) -> bool {
     edits == 1
 }
 
-/// High-confidence English contractions & typo auto-corrections (Gboard-style)
+/// Unambiguous English contractions & typos ONLY (never hijacks valid words like `must`)
 const EN_AUTOCORRECT: &[(&str, &str)] = &[
     ("i", "I"),
     ("im", "I'm"),
@@ -359,6 +370,9 @@ const EN_BIGRAMS: &[(&str, &[&str])] = &[
     ("what", &["are", "is", "do"]),
     ("where", &["are", "is", "did"]),
     ("can", &["you", "I", "we"]),
+    ("must", &["be", "have", "do"]),
+    ("years", &["old", "ago", "later"]),
+    ("ten", &["years", "days", "minutes"]),
     ("do", &["you", "not", "it"]),
     ("don't", &["know", "worry", "think"]),
     ("let's", &["go", "do", "see"]),
@@ -424,7 +438,7 @@ const CKB_CORE_WORDS: &[&str] = &[
     "ڕێکخستن", "ڕێکخستنەکان", "زانیاری", "تایبەت", "گشتی", "ئاسایش",
 ];
 
-/// High-frequency English dictionary including contractions and common `im*` / daily words
+/// Expanded English everyday dictionary (~600+ words including modals, numbers, plurals, tenses)
 const EN_CORE_WORDS: &[&str] = &[
     "the", "be", "to", "of", "and", "a", "in", "that", "have", "I",
     "I'm", "I've", "I'll", "I'd", "don't", "can't", "won't", "didn't", "doesn't", "isn't",
@@ -434,39 +448,60 @@ const EN_CORE_WORDS: &[&str] = &[
     "this", "but", "his", "by", "from", "they", "we", "say", "her", "she",
     "or", "an", "will", "my", "one", "all", "would", "there", "their", "what",
     "so", "up", "out", "if", "about", "who", "get", "which", "go", "me",
-    "when", "make", "can", "like", "time", "no", "just", "him", "know", "take",
-    "people", "into", "year", "your", "good", "some", "could", "them", "see", "other",
-    "than", "then", "now", "look", "only", "come", "its", "over", "think", "also",
-    "back", "after", "use", "two", "how", "our", "work", "first", "well", "way",
-    "even", "new", "want", "because", "any", "these", "give", "day", "most", "us",
-    "important", "imagine", "image", "immediately", "improve", "impossible", "impact", "import",
+    "when", "make", "can", "like", "time", "times", "no", "just", "must", "should", "could", "might", "may", "shall",
+    "him", "know", "take", "people", "into", "year", "years", "yearly", "your", "good",
+    "some", "them", "see", "other", "others", "than", "then", "now", "look", "only",
+    "come", "its", "over", "think", "also", "back", "after", "use", "used", "using",
+    "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "fifteen", "twenty", "thirty", "fifty", "hundred", "thousand", "million", "billion",
+    "how", "our", "work", "first", "second", "third", "well", "way", "ways", "even",
+    "new", "want", "wants", "wanted", "because", "any", "these", "those", "give", "day", "days",
+    "most", "us", "am", "is", "are", "was", "were", "been", "being", "has", "had", "does", "did",
+    "month", "months", "week", "weeks", "hour", "hours", "minute", "minutes", "seconds", "ago", "old", "older", "oldest",
+    "important", "imagine", "image", "images", "immediately", "improve", "impossible", "impact", "import",
     "hello", "hi", "hey", "thanks", "thank", "please", "sorry", "okay", "ok", "yes",
     "yeah", "yep", "nope", "sure", "great", "awesome", "nice", "cool", "amazing", "perfect",
-    "morning", "afternoon", "evening", "night", "today", "tomorrow", "yesterday", "week", "month", "always",
-    "never", "sometimes", "maybe", "probably", "definitely", "actually", "really", "very", "much", "more",
+    "morning", "afternoon", "evening", "night", "nights", "today", "tomorrow", "yesterday", "always",
+    "never", "sometimes", "often", "usually", "maybe", "probably", "definitely", "actually", "really", "very",
+    "much", "more", "many", "few", "several", "both", "every", "each", "either", "neither",
     "still", "already", "again", "here", "where", "why", "before", "while", "during", "until",
     "without", "between", "through", "under", "around", "against", "something", "nothing", "everything", "anything",
-    "someone", "anyone", "everyone", "nobody", "friend", "friends", "family", "home", "house", "school",
-    "college", "university", "office", "phone", "mobile", "laptop", "computer", "keyboard", "screen", "internet",
-    "message", "email", "call", "text", "send", "sent", "reply", "share", "copy", "paste",
-    "delete", "save", "open", "close", "start", "stop", "play", "pause", "search", "find",
-    "help", "need", "needs", "needed", "working", "works", "worked", "making", "made", "going",
-    "went", "gone", "coming", "came", "getting", "got", "doing", "done", "saying", "said",
-    "thinking", "thought", "knowing", "knew", "seeing", "saw", "seen", "taking", "took", "taken",
-    "giving", "gave", "given", "looking", "looked", "trying", "tried", "asking", "asked", "telling",
-    "told", "feeling", "felt", "leaving", "left", "putting", "keeping", "kept", "letting", "beginning",
+    "someone", "anyone", "everyone", "nobody", "somebody", "anybody", "everybody",
+    "thing", "things", "stuff", "part", "parts", "point", "points", "fact", "facts", "reason", "reasons",
+    "friend", "friends", "family", "mother", "father", "mom", "dad", "brother", "sister", "son", "daughter",
+    "home", "house", "houses", "room", "rooms", "school", "college", "university", "office", "class",
+    "phone", "phones", "mobile", "laptop", "computer", "keyboard", "screen", "internet", "wifi", "battery",
+    "message", "messages", "email", "emails", "call", "calls", "called", "text", "texts", "send", "sent", "sending",
+    "reply", "share", "copy", "paste", "delete", "save", "saved", "open", "close", "closed",
+    "start", "started", "starting", "stop", "stopped", "finish", "finished", "play", "played", "playing",
+    "pause", "search", "find", "found", "help", "helped", "helping", "need", "needs", "needed",
+    "working", "works", "worked", "making", "made", "going", "went", "gone", "coming", "came",
+    "getting", "got", "doing", "done", "saying", "said", "thinking", "thought", "knowing", "knew",
+    "seeing", "saw", "seen", "taking", "took", "taken", "giving", "gave", "given", "looking", "looked",
+    "trying", "tried", "try", "asking", "asked", "ask", "telling", "told", "tell", "feeling", "felt", "feel",
+    "leaving", "left", "leave", "putting", "put", "keeping", "kept", "keep", "letting", "let",
+    "begin", "began", "beginning", "believe", "understand", "understood", "remember", "forget", "forgot",
+    "change", "changed", "changing", "follow", "learn", "learned", "learning", "teach", "study", "read", "reading",
+    "write", "writing", "wrote", "written", "speak", "spoke", "talk", "talking", "talked", "hear", "heard",
+    "eat", "eating", "ate", "drink", "drinking", "sleep", "sleeping", "slept", "wake", "buy", "bought",
+    "sell", "sold", "pay", "paid", "spend", "spent", "move", "moved", "stay", "stayed", "live", "lived", "living",
+    "build", "built", "create", "created", "fix", "fixed", "fixing", "break", "broke", "broken",
     "happy", "glad", "excited", "tired", "busy", "ready", "free", "late", "early", "soon",
-    "fast", "quick", "slow", "easy", "hard", "simple", "clean", "smooth", "smart", "better",
-    "best", "worse", "worst", "right", "wrong", "true", "false", "real", "full", "empty",
-    "android", "app", "update", "version", "release", "beta", "test", "build", "code", "rust",
-    "github", "project", "feature", "settings", "clipboard", "emoji", "theme", "language", "kurdish", "english",
-    "love", "hope", "wish", "miss", "wait", "waiting", "check", "checking", "watch", "watching",
-    "listen", "music", "video", "photo", "picture", "movie", "game", "food", "water", "coffee",
-    "dinner", "lunch", "breakfast", "weather", "rain", "sunny", "cold", "warm", "hot", "beautiful",
-    "world", "life", "place", "city", "country", "travel", "trip", "drive", "walk", "run",
-    "money", "price", "order", "payment", "account", "password", "login", "profile", "number", "address",
-    "question", "answer", "problem", "solution", "idea", "plan", "meeting", "schedule", "reminder", "note",
-    "quackboard", "sorani", "autofill", "suggestion", "gesture", "swipe", "spacebar", "backspace", "shift", "enter",
+    "fast", "quick", "quickly", "slow", "slowly", "easy", "easily", "hard", "simple", "clean", "smooth", "smart",
+    "better", "best", "worse", "worst", "right", "wrong", "true", "false", "real", "really", "full", "empty",
+    "big", "bigger", "biggest", "small", "smaller", "large", "huge", "little", "long", "longer", "short", "high", "low",
+    "young", "strong", "weak", "safe", "loud", "quiet", "same", "different", "special", "normal", "possible",
+    "android", "app", "apps", "update", "updated", "version", "release", "beta", "test", "testing", "build", "code", "rust",
+    "github", "project", "feature", "features", "settings", "clipboard", "emoji", "emojis", "theme", "language", "kurdish", "english",
+    "love", "loved", "loving", "hate", "hope", "wish", "miss", "missed", "wait", "waiting", "check", "checking",
+    "watch", "watching", "listen", "listening", "music", "video", "videos", "photo", "photos", "picture", "pictures",
+    "movie", "movies", "game", "games", "food", "water", "coffee", "tea", "dinner", "lunch", "breakfast",
+    "weather", "rain", "sunny", "cold", "warm", "hot", "beautiful", "pretty", "funny", "serious", "interesting",
+    "world", "life", "place", "places", "city", "cities", "country", "countries", "travel", "trip", "drive", "walk", "run",
+    "money", "price", "order", "payment", "account", "password", "login", "profile", "number", "numbers", "address",
+    "question", "questions", "answer", "answers", "problem", "problems", "solution", "idea", "ideas", "plan", "plans",
+    "meeting", "schedule", "reminder", "note", "notes", "word", "words", "letter", "letters", "sentence",
+    "quackboard", "sorani", "autofill", "suggestion", "suggestions", "gesture", "gestures", "swipe", "spacebar", "backspace", "shift", "enter",
 ];
 
 #[cfg(test)]
@@ -474,18 +509,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn autocorrects_im_and_contractions() {
+    fn autocorrects_only_unambiguous_contractions_and_never_hijacks_must() {
         let engine = DictionaryEngine::new();
         assert_eq!(engine.auto_correct("im", "en").as_deref(), Some("I'm"));
         assert_eq!(engine.auto_correct("dont", "en").as_deref(), Some("don't"));
         assert_eq!(engine.auto_correct("i", "en").as_deref(), Some("I"));
         assert_eq!(engine.auto_correct("سلاو", "ckb").as_deref(), Some("سڵاو"));
+        // Must NEVER turn "must" into "just" or hijack unknown words!
+        assert_eq!(engine.auto_correct("must", "en"), None);
+        assert_eq!(engine.auto_correct("dust", "en"), None);
+    }
+
+    #[test]
+    fn suggests_plural_years_after_ten() {
+        let engine = DictionaryEngine::new();
+        let res = engine.suggest_with_context("year", "ten", "en", 3);
+        assert_eq!(res.first().map(|s| s.as_str()), Some("years"));
+        assert!(res.iter().any(|w| w == "year"));
     }
 
     #[test]
     fn suggests_im_as_top_candidate() {
         let engine = DictionaryEngine::new();
-        let res = engine.suggest("im", "en", 3);
+        let res = engine.suggest_with_context("im", "", "en", 3);
         assert_eq!(res.first().map(|s| s.as_str()), Some("I'm"));
         assert!(res.len() >= 2);
     }
@@ -500,7 +546,7 @@ mod tests {
     #[test]
     fn suggests_kurdish_sorani_prefix() {
         let engine = DictionaryEngine::new();
-        let res = engine.suggest("سڵ", "ckb", 3);
+        let res = engine.suggest_with_context("سڵ", "", "ckb", 3);
         assert_eq!(res.first().map(|s| s.as_str()), Some("سڵاو"));
     }
 
@@ -508,7 +554,7 @@ mod tests {
     fn learns_and_prioritizes_user_word() {
         let mut engine = DictionaryEngine::new();
         engine.learn_word("quacktastic", "en");
-        let res = engine.suggest("quack", "en", 3);
+        let res = engine.suggest_with_context("quack", "", "en", 3);
         assert_eq!(res.first().map(|s| s.as_str()), Some("quacktastic"));
     }
 }

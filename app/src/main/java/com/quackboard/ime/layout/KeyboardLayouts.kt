@@ -122,7 +122,7 @@ object KeyboardLayouts {
             KeySpec("گ", "گ", popupChars = listOf("ک", "ك", "گ"))
         ),
         listOf(
-            KeySpec("↔", "", weight = 1.25f, type = KeyType.KURDISH_ALT, isActionStyle = true),
+            KeySpec("", "", weight = 1.25f, type = KeyType.KURDISH_ALT, isActionStyle = true),
             KeySpec("ئ", "ئ", popupChars = listOf("ء", "أ", "إ", "ؤ", "آ")),
             KeySpec("پ", "پ", popupChars = listOf("ب", "پ")),
             KeySpec("ژ", "ژ", popupChars = listOf("ز", "ذ", "ژ")),
@@ -157,7 +157,7 @@ object KeyboardLayouts {
             KeySpec("ى"), KeySpec("ـ"), KeySpec("«"), KeySpec("»"), KeySpec("؛")
         ),
         listOf(
-            KeySpec("↔", "", weight = 1.25f, type = KeyType.KURDISH_ALT, isActionStyle = true),
+            KeySpec("", "", weight = 1.25f, type = KeyType.KURDISH_ALT, isActionStyle = true),
             KeySpec("ً"), KeySpec("ٌ"), KeySpec("ٍ"), KeySpec("َ"), KeySpec("ُ"),
             KeySpec("ِ"), KeySpec("ّ"),
             KeySpec("", "", weight = 1.35f, type = KeyType.BACKSPACE, isActionStyle = true)

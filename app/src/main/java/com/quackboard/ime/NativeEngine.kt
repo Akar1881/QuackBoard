@@ -36,9 +36,9 @@ object NativeEngine {
 
     fun isRustLoaded(): Boolean = loaded
 
-    fun suggest(prefix: String, lang: String, maxResults: Int = 3): List<String> {
+    fun suggest(prefix: String, prevWord: String, lang: String, maxResults: Int = 3): List<String> {
         if (!loaded || prefix.isBlank()) return emptyList()
-        val raw = nativeSuggest(prefix, lang, maxResults)
+        val raw = nativeSuggest(prefix, prevWord, lang, maxResults)
         if (raw.isEmpty()) return emptyList()
         return raw.split('\n').filter { it.isNotEmpty() }
     }
@@ -104,7 +104,7 @@ object NativeEngine {
     private external fun nativeInit()
 
     @JvmStatic
-    private external fun nativeSuggest(prefix: String, lang: String, maxResults: Int): String
+    private external fun nativeSuggest(prefix: String, prevWord: String, lang: String, maxResults: Int): String
 
     @JvmStatic
     private external fun nativeAutoCorrect(word: String, lang: String): String
