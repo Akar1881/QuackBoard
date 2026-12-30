@@ -46,21 +46,14 @@ impl DictionaryEngine {
         *count = count.saturating_add(1);
     }
 
-    /// Returns a Gboard-style auto-correction for a completed word (e.g. `im` -> `I'm`, `dont` -> `don't`, `سلاو` -> `سڵاو`).
-    /// Returns `None` if the word is already valid or no confident correction exists.
-    pub fn auto_correct(&self, word: &str, lang: &str) -> Option<String> {
-        let trimmed = word.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-
+    /// Exact table-based auto-correction (contractions & high-confidence typos like `im` -> `I'm`).
+    fn exact_auto_correct(&self, trimmed: &str, lang: &str) -> Option<String> {
         if lang == "ckb" {
             for &(from, to) in CKB_AUTOCORRECT {
                 if trimmed == from {
                     return Some(to.to_string());
                 }
             }
-            // Normalize Arabic Kaf/Yeh to Kurdish Sorani Kaf/Yeh
             if trimmed.contains('ك') || trimmed.contains('ي') {
                 let normalized = trimmed.replace('ك', "ک").replace('ي', "ی");
                 if normalized != trimmed {
@@ -85,6 +78,27 @@ impl DictionaryEngine {
                 return Some(to.to_string());
             }
         }
+        None
+    }
+
+    /// Returns a Gboard-style auto-correction for a completed word (e.g. `im` -> `I'm`, `dont` -> `don't`, `سلاو` -> `سڵاو`).
+    /// Returns `None` if the word is already valid or no confident correction exists.
+    pub fn auto_correct(&self, word: &str, lang: &str) -> Option<String> {
+        let trimmed = word.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+
+        if let Some(exact) = self.exact_auto_correct(trimmed, lang) {
+            return Some(exact);
+        }
+
+        if lang == "ckb" {
+            return None;
+        }
+
+        let lower = trimmed.to_lowercase();
+        let first_upper = trimmed.chars().next().map(|c| c.is_uppercase()).unwrap_or(false);
 
         // If already a known word, don't auto-correct
         if self.user_en.contains_key(&lower) || self.en_words.iter().any(|&(w, _)| w.eq_ignore_ascii_case(&lower)) {
@@ -132,8 +146,8 @@ impl DictionaryEngine {
 
         let mut scored: Vec<(String, u32)> = Vec::with_capacity(16);
 
-        // 1. Highest priority: exact auto-correct / contraction match (e.g. `im` -> `I'm`)
-        if let Some(correction) = self.auto_correct(trimmed, lang) {
+        // 1. Highest priority: exact contraction/typo match (e.g. `im` -> `I'm`)
+        if let Some(correction) = self.exact_auto_correct(trimmed, lang) {
             scored.push((correction, 50_000));
         }
 
