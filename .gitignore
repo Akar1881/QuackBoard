@@ -1,0 +1,12 @@
+.gradle/
+.idea/
+build/
+app/build/
+app/src/main/jniLibs/
+rust/quackboard_core/target/
+local.properties
+*.iml
+*.keystore
+*.jks
+*.apk
+.DS_Store
