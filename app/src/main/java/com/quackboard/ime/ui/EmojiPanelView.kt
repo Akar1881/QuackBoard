@@ -6,8 +6,11 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import kotlin.math.abs
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -175,6 +178,7 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
             setPadding(dp(4), dp(2), dp(4), dp(2))
             clipToPadding = false
+            addOnItemTouchListener(HorizontalTabSwipeListener())
         }
         addView(recyclerView)
 
@@ -331,6 +335,60 @@ class EmojiPanelView(context: Context) : LinearLayout(context) {
         list.remove(emoji)
         list.add(0, emoji)
         sp.edit().putString("recents", list.take(45).joinToString(",")).apply()
+    }
+
+    private inner class HorizontalTabSwipeListener : RecyclerView.OnItemTouchListener {
+        private var startX = 0f
+        private var startY = 0f
+        private var swipingHorizontal = false
+        private val swipeThresholdPx = 56f * density
+        private val lockSlopePx = 18f * density
+
+        override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = e.x
+                    startY = e.y
+                    swipingHorizontal = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.x - startX
+                    val dy = e.y - startY
+                    if (!swipingHorizontal && abs(dx) > lockSlopePx && abs(dx) > abs(dy) * 1.45f) {
+                        swipingHorizontal = true
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    swipingHorizontal = false
+                }
+            }
+            return false
+        }
+
+        override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+            if (e.actionMasked == MotionEvent.ACTION_UP && swipingHorizontal) {
+                val dx = e.x - startX
+                val dy = e.y - startY
+                swipingHorizontal = false
+                if (abs(dx) > swipeThresholdPx && abs(dx) > abs(dy) * 1.2f) {
+                    val target = if (dx < 0f) {
+                        (activeCategoryIndex + 1).coerceAtMost(categories.size - 1)
+                    } else {
+                        (activeCategoryIndex - 1).coerceAtLeast(0)
+                    }
+                    if (target != activeCategoryIndex) {
+                        searchInput.setText("")
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        selectCategory(target)
+                    }
+                }
+            } else if (e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                swipingHorizontal = false
+            }
+        }
+
+        override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
     }
 
     private inner class EmojiAdapter : RecyclerView.Adapter<EmojiAdapter.VH>() {
