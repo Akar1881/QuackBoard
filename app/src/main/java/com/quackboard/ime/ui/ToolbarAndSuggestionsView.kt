@@ -1,21 +1,25 @@
 package com.quackboard.ime.ui
 
 import android.content.Context
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
+import com.quackboard.ime.R
 import com.quackboard.ime.model.KeyboardTheme
 
 /**
- * Gboard-style top strip (44dp) with:
- * - Quick toolbar mode (4-squares menu, Settings, Clipboard, Text Edit, Emoji, Autofill status)
- * - Suggestion mode (3 tap-to-accept suggestion tabs separated by subtle vertical dividers)
- * - Expandable 2-page Gboard Feature Menu (Screenshots 1 & 2) with pill buttons & pagination dots.
+ * Gboard-style top strip (44dp) with crisp monochrome Material vector icons (zero emoji icons):
+ * - Quick toolbar mode (4-squares menu, Settings, Emoji, Text Edit, Undo, Clipboard)
+ * - Gboard-style 3-slot Suggestion Tab strip (with primary auto-fill candidate highlighted)
+ * - Expandable 2-page Gboard Feature Menu (Screenshots 1 & 2) with monochrome vector icons & pagination dots.
  */
 class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
 
@@ -45,9 +49,9 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
 
     private val density = resources.displayMetrics.density
     private val topBar: LinearLayout
-    private val menuButton: TextView
+    private val menuButton: ImageView
     private val centerContainer: LinearLayout
-    private val rightActionButton: TextView
+    private val rightActionButton: ImageView
     private val featureMenuContainer: LinearLayout
     private val featureGrid: LinearLayout
     private val dotsRow: LinearLayout
@@ -63,7 +67,7 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
             setPadding(dp(8), dp(4), dp(8), dp(4))
         }
 
-        menuButton = makeIconButton("⊞", dp(36)) {
+        menuButton = makeCircleIconButton(R.drawable.ic_menu_grid, dp(36)) {
             listener?.onToggleFeatureMenu()
         }
 
@@ -74,7 +78,7 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
             setPadding(dp(4), 0, dp(4), 0)
         }
 
-        rightActionButton = makeIconButton("📋", dp(36)) {
+        rightActionButton = makeCircleIconButton(R.drawable.ic_clipboard, dp(36)) {
             listener?.onOpenClipboard()
         }
 
@@ -115,8 +119,8 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
         setBackgroundColor(theme.toolbarBg)
         topBar.setBackgroundColor(theme.toolbarBg)
         featureMenuContainer.setBackgroundColor(theme.keyboardBg)
-        styleCircleButton(menuButton, menuOpen)
-        styleCircleButton(rightActionButton, false)
+        styleCircleIconButton(menuButton, if (menuOpen) R.drawable.ic_close else R.drawable.ic_menu_grid, menuOpen)
+        styleCircleIconButton(rightActionButton, R.drawable.ic_clipboard, false)
         if (menuOpen) rebuildFeatureMenu() else showQuickToolbar()
     }
 
@@ -129,8 +133,7 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
 
     fun setFeatureMenuOpen(open: Boolean) {
         menuOpen = open
-        menuButton.text = if (open) "✕" else "⊞"
-        styleCircleButton(menuButton, open)
+        styleCircleIconButton(menuButton, if (open) R.drawable.ic_close else R.drawable.ic_menu_grid, open)
         featureMenuContainer.visibility = if (open) View.VISIBLE else View.GONE
         if (open) {
             rebuildFeatureMenu()
@@ -141,18 +144,17 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
 
     fun showQuickToolbar() {
         centerContainer.removeAllViews()
-        val items = listOf(
-            "⚙" to { listener?.onOpenSettings() },
-            "☺" to { listener?.onOpenEmoji() },
-            "✂" to { listener?.onOpenTextEdit() },
-            "↶" to { listener?.onUndo() }
+        val items: List<Pair<Int, () -> Unit>> = listOf(
+            R.drawable.ic_settings to { listener?.onOpenSettings() },
+            R.drawable.ic_emoji to { listener?.onOpenEmoji() },
+            R.drawable.ic_text_edit to { listener?.onOpenTextEdit() },
+            R.drawable.ic_undo to { listener?.onUndo() }
         )
-        for ((icon, action) in items) {
-            val btn = TextView(context).apply {
-                text = icon
-                gravity = Gravity.CENTER
-                setTextColor(theme.keyText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+        for ((iconRes, action) in items) {
+            val btn = ImageView(context).apply {
+                setImageDrawable(tintedDrawable(iconRes, theme.keyText))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(8), dp(7), dp(8), dp(7))
                 layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
                 setOnClickListener { action() }
             }
@@ -160,13 +162,26 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
         }
     }
 
-    fun showSuggestions(suggestions: List<String>) {
+    /**
+     * Gboard-style 3-tab suggestion bar:
+     * Places the top auto-fill candidate in the center (highlighted pill) when >= 2 items exist,
+     * just like Gboard!
+     */
+    fun showSuggestions(suggestions: List<String>, highlightPrimary: Boolean = true) {
         if (suggestions.isEmpty()) {
             showQuickToolbar()
             return
         }
         centerContainer.removeAllViews()
-        suggestions.take(3).forEachIndexed { index, word ->
+        val top3 = suggestions.take(3)
+        // Gboard ordering: [2nd, 1st (primary center), 3rd] when 3 items exist
+        val ordered = when (top3.size) {
+            3 -> listOf(top3[1] to false, top3[0] to highlightPrimary, top3[2] to false)
+            2 -> listOf(top3[0] to highlightPrimary, top3[1] to false)
+            else -> listOf(top3[0] to highlightPrimary)
+        }
+
+        ordered.forEachIndexed { index, (word, isPrimary) ->
             if (index > 0) {
                 val divider = View(context).apply {
                     setBackgroundColor(theme.dividerColor)
@@ -181,34 +196,60 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setTextColor(if (index == 0) theme.accentColor else theme.keyText)
+                typeface = if (isPrimary) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (isPrimary) theme.accentColor else theme.keyText)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-                layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
-                setPadding(dp(6), 0, dp(6), 0)
+                layoutParams = LayoutParams(0, dp(34), 1f).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    marginStart = dp(3)
+                    marginEnd = dp(3)
+                }
+                if (isPrimary) {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(17).toFloat()
+                        setColor(theme.pillBg)
+                    }
+                }
+                setPadding(dp(8), 0, dp(8), 0)
                 setOnClickListener { listener?.onSuggestionClicked(word) }
             }
             centerContainer.addView(chip)
         }
     }
 
+    private data class MenuPillSpec(
+        @DrawableRes val iconRes: Int,
+        val label: String,
+        val highlighted: Boolean,
+        val onClick: () -> Unit
+    )
+
     private fun rebuildFeatureMenu() {
         featureGrid.removeAllViews()
 
-        val page0: List<Triple<String, Boolean, () -> Unit>> = listOf(
-            Triple("☺  Emoji", false, { listener?.onOpenEmoji() }),
-            Triple("📱  One-handed", oneHandedOn, { listener?.onToggleOneHanded() }),
-            Triple("✂  Text editing", false, { listener?.onOpenTextEdit() }),
-            Triple("📋  Clipboard", false, { listener?.onOpenClipboard() }),
-            Triple("⤢  Resize", false, { listener?.onCycleResize() }),
-            Triple("🎨  Theme", false, { listener?.onCycleTheme() })
+        val page0 = listOf(
+            MenuPillSpec(R.drawable.ic_emoji, "Emoji", false) { listener?.onOpenEmoji() },
+            MenuPillSpec(R.drawable.ic_one_handed, "One-handed", oneHandedOn) { listener?.onToggleOneHanded() },
+            MenuPillSpec(R.drawable.ic_text_edit, "Text editing", false) { listener?.onOpenTextEdit() },
+            MenuPillSpec(R.drawable.ic_clipboard, "Clipboard", false) { listener?.onOpenClipboard() },
+            MenuPillSpec(R.drawable.ic_resize, "Resize", false) { listener?.onCycleResize() },
+            MenuPillSpec(R.drawable.ic_theme, "Theme", false) { listener?.onCycleTheme() }
         )
 
-        val page1: List<Triple<String, Boolean, () -> Unit>> = listOf(
-            Triple("↶  Undo", false, { listener?.onUndo() }),
-            Triple(if (autofillOn) "✦  Autofill: ON" else "✦  Autofill: OFF", autofillOn, { listener?.onToggleAutofill() }),
-            Triple(if (numberRowOn) "123  Numbers: ON" else "123  Numbers: OFF", numberRowOn, { listener?.onToggleNumberRow() }),
-            Triple("🗑  Reset Clipboard", false, { listener?.onResetClipboardNow() }),
-            Triple("⚙  Settings", false, { listener?.onOpenSettings() })
+        val page1 = listOf(
+            MenuPillSpec(R.drawable.ic_undo, "Undo", false) { listener?.onUndo() },
+            MenuPillSpec(
+                R.drawable.ic_autofill,
+                if (autofillOn) "Autofill: ON" else "Autofill: OFF",
+                autofillOn
+            ) { listener?.onToggleAutofill() },
+            MenuPillSpec(
+                R.drawable.ic_numbers,
+                if (numberRowOn) "Numbers: ON" else "Numbers: OFF",
+                numberRowOn
+            ) { listener?.onToggleNumberRow() },
+            MenuPillSpec(R.drawable.ic_delete, "Reset Clipboard", false) { listener?.onResetClipboardNow() },
+            MenuPillSpec(R.drawable.ic_settings, "Settings", false) { listener?.onOpenSettings() }
         )
 
         val pills = if (menuPage == 0) page0 else page1
@@ -220,11 +261,10 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
                     bottomMargin = dp(10)
                 }
             }
-            row.addView(makeFeaturePill(pills[i].first, pills[i].second, pills[i].third))
-            val spacer = View(context).apply { layoutParams = LayoutParams(dp(10), 1) }
-            row.addView(spacer)
+            row.addView(makeFeaturePill(pills[i]))
+            row.addView(View(context).apply { layoutParams = LayoutParams(dp(10), 1) })
             if (i + 1 < pills.size) {
-                row.addView(makeFeaturePill(pills[i + 1].first, pills[i + 1].second, pills[i + 1].third))
+                row.addView(makeFeaturePill(pills[i + 1]))
             } else {
                 row.addView(View(context).apply { layoutParams = LayoutParams(0, dp(46), 1f) })
             }
@@ -232,7 +272,6 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
             i += 2
         }
 
-        // Pagination dots + page toggle (matching Screenshots 1 & 2)
         dotsRow.removeAllViews()
         for (p in 0..1) {
             val dot = View(context).apply {
@@ -253,7 +292,7 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
             dotsRow.addView(dot)
         }
         val switchPageText = TextView(context).apply {
-            text = if (menuPage == 0) "  More ▸" else "  ◂ Back"
+            text = if (menuPage == 0) "  More" else "  Back"
             setTextColor(theme.accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(dp(10), dp(4), dp(10), dp(4))
@@ -265,42 +304,55 @@ class ToolbarAndSuggestionsView(context: Context) : LinearLayout(context) {
         dotsRow.addView(switchPageText)
     }
 
-    private fun makeFeaturePill(label: String, highlighted: Boolean, onClick: () -> Unit): TextView {
-        return TextView(context).apply {
-            text = label
-            gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            setPadding(dp(16), 0, dp(14), 0)
-            setTextColor(if (highlighted) theme.actionKeyText else theme.keyText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+    private fun makeFeaturePill(spec: MenuPillSpec): LinearLayout {
+        val fg = if (spec.highlighted) theme.actionKeyText else theme.keyText
+        return LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, dp(12), 0)
             layoutParams = LayoutParams(0, dp(46), 1f)
             background = GradientDrawable().apply {
                 cornerRadius = dp(23).toFloat()
-                setColor(if (highlighted) theme.actionKeyBg else theme.pillBg)
+                setColor(if (spec.highlighted) theme.actionKeyBg else theme.pillBg)
             }
-            setOnClickListener { onClick() }
+            addView(ImageView(context).apply {
+                setImageDrawable(tintedDrawable(spec.iconRes, fg))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                layoutParams = LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) }
+            })
+            addView(TextView(context).apply {
+                text = spec.label
+                setTextColor(fg)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            })
+            setOnClickListener { spec.onClick() }
         }
     }
 
-    private fun makeIconButton(icon: String, sizePx: Int, onClick: () -> Unit): TextView {
-        return TextView(context).apply {
-            text = icon
-            gravity = Gravity.CENTER
-            setTextColor(theme.keyText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+    private fun makeCircleIconButton(@DrawableRes iconRes: Int, sizePx: Int, onClick: () -> Unit): ImageView {
+        return ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             layoutParams = LayoutParams(sizePx, sizePx)
+            setImageDrawable(tintedDrawable(iconRes, theme.keyText))
             setOnClickListener { onClick() }
         }
     }
 
-    private fun styleCircleButton(tv: TextView, active: Boolean) {
-        tv.setTextColor(if (active) theme.actionKeyText else theme.keyText)
-        tv.background = GradientDrawable().apply {
+    private fun styleCircleIconButton(iv: ImageView, @DrawableRes iconRes: Int, active: Boolean) {
+        val fg = if (active) theme.actionKeyText else theme.keyText
+        iv.setImageDrawable(tintedDrawable(iconRes, fg))
+        iv.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(if (active) theme.actionKeyBg else theme.pillBg)
         }
     }
+
+    private fun tintedDrawable(@DrawableRes resId: Int, color: Int) =
+        ContextCompat.getDrawable(context, resId)?.mutate()?.apply { setTint(color) }
 
     private fun dp(v: Int): Int = (v * density).toInt()
 }

@@ -2,8 +2,8 @@ package com.quackboard.ime
 
 /**
  * JNI bridge to the Rust native core (`libquackboard_core.so`).
- * Provides ultra-low-latency Kurdish Sorani / English suggestions, gesture classification,
- * undo stack management, and clipboard retention policy evaluation.
+ * Provides ultra-low-latency Kurdish Sorani / English suggestions, auto-correction,
+ * next-word prediction, gesture classification, undo stack, and clipboard retention logic.
  */
 object NativeEngine {
 
@@ -39,6 +39,19 @@ object NativeEngine {
     fun suggest(prefix: String, lang: String, maxResults: Int = 3): List<String> {
         if (!loaded || prefix.isBlank()) return emptyList()
         val raw = nativeSuggest(prefix, lang, maxResults)
+        if (raw.isEmpty()) return emptyList()
+        return raw.split('\n').filter { it.isNotEmpty() }
+    }
+
+    fun autoCorrect(word: String, lang: String): String? {
+        if (!loaded || word.isBlank()) return null
+        val res = nativeAutoCorrect(word, lang)
+        return res.ifEmpty { null }
+    }
+
+    fun nextWord(prevWord: String, lang: String, maxResults: Int = 3): List<String> {
+        if (!loaded || prevWord.isBlank()) return emptyList()
+        val raw = nativeNextWord(prevWord, lang, maxResults)
         if (raw.isEmpty()) return emptyList()
         return raw.split('\n').filter { it.isNotEmpty() }
     }
@@ -92,6 +105,12 @@ object NativeEngine {
 
     @JvmStatic
     private external fun nativeSuggest(prefix: String, lang: String, maxResults: Int): String
+
+    @JvmStatic
+    private external fun nativeAutoCorrect(word: String, lang: String): String
+
+    @JvmStatic
+    private external fun nativeNextWord(prevWord: String, lang: String, maxResults: Int): String
 
     @JvmStatic
     private external fun nativeLearnWord(word: String, lang: String)

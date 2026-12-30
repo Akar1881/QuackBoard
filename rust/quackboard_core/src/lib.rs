@@ -68,6 +68,64 @@ pub extern "system" fn Java_com_quackboard_ime_NativeEngine_nativeSuggest<'local
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_quackboard_ime_NativeEngine_nativeAutoCorrect<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    word: JString<'local>,
+    lang: JString<'local>,
+) -> jstring {
+    let word_str: String = match env.get_string(&word) {
+        Ok(s) => s.into(),
+        Err(_) => String::new(),
+    };
+    let lang_str: String = match env.get_string(&lang) {
+        Ok(s) => s.into(),
+        Err(_) => "en".to_string(),
+    };
+
+    let corrected = if let Ok(guard) = state().lock() {
+        guard.dictionary.auto_correct(&word_str, &lang_str).unwrap_or_default()
+    } else {
+        String::new()
+    };
+
+    env.new_string(corrected)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_quackboard_ime_NativeEngine_nativeNextWord<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    prev_word: JString<'local>,
+    lang: JString<'local>,
+    max_results: jint,
+) -> jstring {
+    let word_str: String = match env.get_string(&prev_word) {
+        Ok(s) => s.into(),
+        Err(_) => String::new(),
+    };
+    let lang_str: String = match env.get_string(&lang) {
+        Ok(s) => s.into(),
+        Err(_) => "en".to_string(),
+    };
+
+    let joined = if let Ok(guard) = state().lock() {
+        guard
+            .dictionary
+            .next_word(&word_str, &lang_str, max_results.max(0) as usize)
+            .join("\n")
+    } else {
+        String::new()
+    };
+
+    env.new_string(joined)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_quackboard_ime_NativeEngine_nativeLearnWord<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,

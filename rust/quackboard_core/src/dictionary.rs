@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-/// Fast in-memory suggestion & learning engine for Kurdish Sorani (`ckb`) and English (`en`).
+/// Fast in-memory suggestion, auto-correct (autofill), next-word, and learning engine
+/// for Kurdish Sorani (`ckb`) and English (`en`).
 pub struct DictionaryEngine {
     en_words: Vec<(&'static str, u32)>,
     ckb_words: Vec<(&'static str, u32)>,
@@ -14,12 +15,12 @@ impl DictionaryEngine {
             en_words: EN_CORE_WORDS
                 .iter()
                 .enumerate()
-                .map(|(i, &w)| (w, 10_000u32.saturating_sub(i as u32 * 10)))
+                .map(|(i, &w)| (w, 10_000u32.saturating_sub(i as u32 * 8)))
                 .collect(),
             ckb_words: CKB_CORE_WORDS
                 .iter()
                 .enumerate()
-                .map(|(i, &w)| (w, 10_000u32.saturating_sub(i as u32 * 10)))
+                .map(|(i, &w)| (w, 10_000u32.saturating_sub(i as u32 * 8)))
                 .collect(),
             user_en: HashMap::new(),
             user_ckb: HashMap::new(),
@@ -45,6 +46,71 @@ impl DictionaryEngine {
         *count = count.saturating_add(1);
     }
 
+    /// Returns a Gboard-style auto-correction for a completed word (e.g. `im` -> `I'm`, `dont` -> `don't`, `سلاو` -> `سڵاو`).
+    /// Returns `None` if the word is already valid or no confident correction exists.
+    pub fn auto_correct(&self, word: &str, lang: &str) -> Option<String> {
+        let trimmed = word.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+
+        if lang == "ckb" {
+            for &(from, to) in CKB_AUTOCORRECT {
+                if trimmed == from {
+                    return Some(to.to_string());
+                }
+            }
+            // Normalize Arabic Kaf/Yeh to Kurdish Sorani Kaf/Yeh
+            if trimmed.contains('ك') || trimmed.contains('ي') {
+                let normalized = trimmed.replace('ك', "ک").replace('ي', "ی");
+                if normalized != trimmed {
+                    return Some(normalized);
+                }
+            }
+            return None;
+        }
+
+        let lower = trimmed.to_lowercase();
+        let all_caps = trimmed.len() > 1 && trimmed.chars().all(|c| !c.is_alphabetic() || c.is_uppercase());
+        let first_upper = trimmed.chars().next().map(|c| c.is_uppercase()).unwrap_or(false);
+
+        for &(from, to) in EN_AUTOCORRECT {
+            if lower == from {
+                if all_caps {
+                    return Some(to.to_uppercase());
+                }
+                if first_upper && !to.starts_with('I') {
+                    return Some(format_case(to, true));
+                }
+                return Some(to.to_string());
+            }
+        }
+
+        // If already a known word, don't auto-correct
+        if self.user_en.contains_key(&lower) || self.en_words.iter().any(|&(w, _)| w.eq_ignore_ascii_case(&lower)) {
+            return None;
+        }
+
+        // Edit-distance-1 typo correction for words >= 4 chars
+        if lower.chars().count() >= 4 {
+            let mut best: Option<(&'static str, u32)> = None;
+            for &(dict_word, score) in &self.en_words {
+                if is_edit_distance_one(&lower, dict_word) {
+                    if best.map(|(_, s)| score > s).unwrap_or(true) {
+                        best = Some((dict_word, score));
+                    }
+                }
+            }
+            if let Some((w, _)) = best {
+                return Some(format_case(w, first_upper));
+            }
+        }
+
+        None
+    }
+
+    /// Returns top Gboard-style suggestions for the current word being typed.
+    /// The first item is the primary (center) suggestion.
     pub fn suggest(&self, prefix: &str, lang: &str, max_results: usize) -> Vec<String> {
         let trimmed = prefix.trim();
         if trimmed.is_empty() || max_results == 0 {
@@ -66,29 +132,49 @@ impl DictionaryEngine {
 
         let mut scored: Vec<(String, u32)> = Vec::with_capacity(16);
 
+        // 1. Highest priority: exact auto-correct / contraction match (e.g. `im` -> `I'm`)
+        if let Some(correction) = self.auto_correct(trimmed, lang) {
+            scored.push((correction, 50_000));
+        }
+
+        // 2. User-learned words
         let user_map = if is_ckb { &self.user_ckb } else { &self.user_en };
         for (word, &freq) in user_map {
             if word.starts_with(&query) {
-                let boost = 20_000u32.saturating_add(freq.saturating_mul(500));
-                scored.push((format_case(word, preserve_cap), boost));
+                let candidate = format_case(word, preserve_cap);
+                if !scored.iter().any(|(w, _)| w == &candidate) {
+                    let boost = 25_000u32.saturating_add(freq.saturating_mul(500));
+                    scored.push((candidate, boost));
+                }
             }
         }
 
+        // 3. Core dictionary prefix matches
         let base_list = if is_ckb { &self.ckb_words } else { &self.en_words };
         for &(word, score) in base_list {
-            if word.starts_with(&query) {
-                let candidate = format_case(word, preserve_cap);
+            let matches = if is_ckb {
+                word.starts_with(&query)
+            } else {
+                word.to_lowercase().starts_with(&query)
+            };
+            if matches {
+                let candidate = if !is_ckb && word.starts_with('I') && (word == "I" || word.starts_with("I'")) {
+                    word.to_string()
+                } else {
+                    format_case(word, preserve_cap)
+                };
                 if !scored.iter().any(|(w, _)| w == &candidate) {
-                    let exact_bonus = if word == query { 5000 } else { 0 };
+                    let exact_bonus = if word.eq_ignore_ascii_case(&query) { 6_000 } else { 0 };
                     scored.push((candidate, score.saturating_add(exact_bonus)));
                 }
             }
         }
 
-        // If fewer than max_results, do a lightweight edit-distance-1 fallback for typo tolerance
+        // 4. Lightweight edit-distance-1 fallback for typo tolerance
         if scored.len() < max_results && query.chars().count() >= 3 {
             for &(word, score) in base_list {
-                if is_edit_distance_one(&query, word) {
+                let cmp_word = if is_ckb { word.to_string() } else { word.to_lowercase() };
+                if is_edit_distance_one(&query, &cmp_word) {
                     let candidate = format_case(word, preserve_cap);
                     if !scored.iter().any(|(w, _)| w == &candidate) {
                         scored.push((candidate, score / 3));
@@ -99,6 +185,29 @@ impl DictionaryEngine {
 
         scored.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.len().cmp(&b.0.len())));
         scored.into_iter().take(max_results).map(|(w, _)| w).collect()
+    }
+
+    /// Gboard-style next-word suggestions shown right after a space.
+    pub fn next_word(&self, prev_word: &str, lang: &str, max_results: usize) -> Vec<String> {
+        let trimmed = prev_word.trim();
+        if trimmed.is_empty() || max_results == 0 {
+            return Vec::new();
+        }
+        if lang == "ckb" {
+            for &(w, nexts) in CKB_BIGRAMS {
+                if trimmed == w {
+                    return nexts.iter().take(max_results).map(|&s| s.to_string()).collect();
+                }
+            }
+            return Vec::new();
+        }
+        let lower = trimmed.to_lowercase();
+        for &(w, nexts) in EN_BIGRAMS {
+            if lower == w {
+                return nexts.iter().take(max_results).map(|&s| s.to_string()).collect();
+            }
+        }
+        Vec::new()
     }
 }
 
@@ -147,9 +256,117 @@ fn is_edit_distance_one(a: &str, b: &str) -> bool {
     edits == 1
 }
 
+/// High-confidence English contractions & typo auto-corrections (Gboard-style)
+const EN_AUTOCORRECT: &[(&str, &str)] = &[
+    ("i", "I"),
+    ("im", "I'm"),
+    ("ive", "I've"),
+    ("id", "I'd"),
+    ("ill", "I'll"),
+    ("dont", "don't"),
+    ("cant", "can't"),
+    ("wont", "won't"),
+    ("didnt", "didn't"),
+    ("doesnt", "doesn't"),
+    ("isnt", "isn't"),
+    ("arent", "aren't"),
+    ("wasnt", "wasn't"),
+    ("werent", "weren't"),
+    ("hasnt", "hasn't"),
+    ("havent", "haven't"),
+    ("hadnt", "hadn't"),
+    ("wouldnt", "wouldn't"),
+    ("couldnt", "couldn't"),
+    ("shouldnt", "shouldn't"),
+    ("youre", "you're"),
+    ("youve", "you've"),
+    ("youll", "you'll"),
+    ("youd", "you'd"),
+    ("hes", "he's"),
+    ("shes", "she's"),
+    ("theyre", "they're"),
+    ("theyve", "they've"),
+    ("theyll", "they'll"),
+    ("weve", "we've"),
+    ("thats", "that's"),
+    ("whats", "what's"),
+    ("whos", "who's"),
+    ("wheres", "where's"),
+    ("heres", "here's"),
+    ("theres", "there's"),
+    ("lets", "let's"),
+    ("aint", "ain't"),
+    ("teh", "the"),
+    ("taht", "that"),
+    ("waht", "what"),
+    ("becuase", "because"),
+    ("recieve", "receive"),
+    ("definately", "definitely"),
+    ("seperate", "separate"),
+    ("thier", "their"),
+    ("freind", "friend"),
+    ("tommorow", "tomorrow"),
+    ("wierd", "weird"),
+    ("untill", "until"),
+    ("occured", "occurred"),
+    ("alot", "a lot"),
+];
+
+const CKB_AUTOCORRECT: &[(&str, &str)] = &[
+    ("سلاو", "سڵاو"),
+    ("چوني", "چۆنی"),
+    ("چونیت", "چۆنیت"),
+    ("باشه", "باشە"),
+    ("زور", "زۆر"),
+    ("كوردستان", "کوردستان"),
+    ("كوردی", "کوردی"),
+    ("كورد", "کورد"),
+    ("بەلی", "بەڵێ"),
+    ("نەخیر", "نەخێر"),
+    ("هەولیر", "هەولێر"),
+    ("سلیمانی", "سلێمانی"),
+    ("دهوك", "دهۆک"),
+    ("كەركووك", "کەرکووک"),
+    ("ئەمرو", "ئەمڕۆ"),
+    ("روژ", "ڕۆژ"),
+    ("خوشم", "خۆشم"),
+    ("خوشەویست", "خۆشەویست"),
+    ("هاوری", "هاوڕێ"),
+];
+
+const EN_BIGRAMS: &[(&str, &[&str])] = &[
+    ("i'm", &["good", "here", "not"]),
+    ("i", &["am", "think", "want"]),
+    ("how", &["are", "much", "about"]),
+    ("are", &["you", "we", "they"]),
+    ("thank", &["you", "god", "goodness"]),
+    ("good", &["morning", "night", "job"]),
+    ("see", &["you", "if", "what"]),
+    ("what", &["are", "is", "do"]),
+    ("where", &["are", "is", "did"]),
+    ("can", &["you", "I", "we"]),
+    ("do", &["you", "not", "it"]),
+    ("don't", &["know", "worry", "think"]),
+    ("let's", &["go", "do", "see"]),
+    ("that's", &["great", "good", "true"]),
+    ("it's", &["okay", "good", "not"]),
+];
+
+const CKB_BIGRAMS: &[(&str, &[&str])] = &[
+    ("سڵاو", &["چۆنی", "برام", "هاوڕێ"]),
+    ("چۆنی", &["باشی", "برام", "هاوڕێ"]),
+    ("زۆر", &["سوپاس", "باشە", "جوانە"]),
+    ("بەیانیت", &["باش", "خۆش", "پیرۆز"]),
+    ("شەوت", &["شاد", "باش", "خۆش"]),
+    ("سوپاس", &["بۆ", "زۆر", "برام"]),
+    ("من", &["باشم", "لە", "دەمەوێت"]),
+    ("تۆ", &["چۆنی", "باشی", "لەکوێی"]),
+    ("دەست", &["خۆش", "ت", "کانت"]),
+];
+
 /// High-frequency Kurdish Sorani (Central Kurdish) dictionary
 const CKB_CORE_WORDS: &[&str] = &[
-    "سڵاو", "چۆنی", "چۆنیت", "باشم", "باشە", "باشترین", "سوپاس", "زۆر", "زۆرباشە",
+    "سڵاو", "چۆنی", "چۆنیت", "باشم", "باشی", "باشە", "باشترین", "سوپاس", "زۆر", "زۆرباشە",
     "کوردستان", "کوردی", "کورد", "هەولێر", "سلێمانی", "دهۆک", "کەرکووک", "هەڵەبجە",
     "بەڵێ", "نەخێر", "نا", "بەڕاستی", "بێگومان", "تکایە", "ببورە", "خۆشحاڵم",
     "خۆشم", "خۆشەویست", "خۆشەویستی", "هاوڕێ", "هاوڕێم", "برا", "برام", "خوشک",
@@ -157,7 +374,7 @@ const CKB_CORE_WORDS: &[&str] = &[
     "کتێب", "قەڵەم", "مۆبایل", "کۆمپیوتەر", "ئینتەرنێت", "تەختەکلیل", "ئەپڵیکەیشن",
     "ئەمڕۆ", "دوێنێ", "سبەی", "ئێستا", "دواتر", "کاتژمێر", "ڕۆژ", "شەو", "بەیانی",
     "ئێوارە", "هەفتە", "مانگ", "ساڵ", "کات", "دەقیقە", "چرکە",
-    "بەیانیت", "شەوت", "ئێوارەت", "ڕۆژت", "بەخێربێیت", "بەخێربێن", "بەخێر",
+    "بەیانیت", "شەوت", "ئێوارەت", "ڕۆژت", "بەخێربێیت", "بەخێربێن", "بەخێر", "شاد",
     "من", "تۆ", "ئەو", "ئێمە", "ئێوە", "ئەوان", "ئەمە", "ئەوە", "ئەمانە", "ئەوانە",
     "لە", "بۆ", "بە", "لەگەڵ", "لەسەر", "لەژێر", "لەناو", "لەلای", "پێش", "پاش",
     "دوای", "بەرلە", "هەتا", "تاکو", "بەڵام", "بەلام", "چونکە", "ئەگەر", "کاتێک",
@@ -173,7 +390,7 @@ const CKB_CORE_WORDS: &[&str] = &[
     "ئاو", "نان", "چا", "قاوە", "شیر", "میوە", "سێو", "هەنار", "ترێ",
     "شار", "گوند", "شەقام", "بازاڕ", "دووکان", "نەخۆشخانە", "فڕۆکەخانە",
     "ئۆتۆمبێل", "پاس", "شەمەندەفەر", "فڕۆکە", "ڕێگا", "گەشت",
-    "جوان", "ناشرین", "گەورە", "بچووک", "درێژ", "کورت", "نوێ", "کۆن",
+    "جوان", "جوانە", "ناشرین", "گەورە", "بچووک", "درێژ", "کورت", "نوێ", "کۆن",
     "گەرم", "سارد", "خێرا", "هێواش", "ئاسان", "قورس", "گرنگ", "ڕاست", "هەڵە",
     "سپی", "ڕەش", "سوور", "شین", "سەوز", "زەرد", "پرتەقاڵی", "مۆر", "پەمەیی",
     "یەک", "دوو", "سێ", "چوار", "پێنج", "شەش", "حەوت", "هەشت", "نۆ", "دە",
@@ -193,9 +410,12 @@ const CKB_CORE_WORDS: &[&str] = &[
     "ڕێکخستن", "ڕێکخستنەکان", "زانیاری", "تایبەت", "گشتی", "ئاسایش",
 ];
 
-/// High-frequency English dictionary
+/// High-frequency English dictionary including contractions and common `im*` / daily words
 const EN_CORE_WORDS: &[&str] = &[
-    "the", "be", "to", "of", "and", "a", "in", "that", "have", "i",
+    "the", "be", "to", "of", "and", "a", "in", "that", "have", "I",
+    "I'm", "I've", "I'll", "I'd", "don't", "can't", "won't", "didn't", "doesn't", "isn't",
+    "aren't", "wasn't", "weren't", "hasn't", "haven't", "wouldn't", "couldn't", "shouldn't",
+    "you're", "you've", "you'll", "they're", "we're", "he's", "she's", "it's", "that's", "what's", "let's",
     "it", "for", "not", "on", "with", "he", "as", "you", "do", "at",
     "this", "but", "his", "by", "from", "they", "we", "say", "her", "she",
     "or", "an", "will", "my", "one", "all", "would", "there", "their", "what",
@@ -205,6 +425,7 @@ const EN_CORE_WORDS: &[&str] = &[
     "than", "then", "now", "look", "only", "come", "its", "over", "think", "also",
     "back", "after", "use", "two", "how", "our", "work", "first", "well", "way",
     "even", "new", "want", "because", "any", "these", "give", "day", "most", "us",
+    "important", "imagine", "image", "immediately", "improve", "impossible", "impact", "import",
     "hello", "hi", "hey", "thanks", "thank", "please", "sorry", "okay", "ok", "yes",
     "yeah", "yep", "nope", "sure", "great", "awesome", "nice", "cool", "amazing", "perfect",
     "morning", "afternoon", "evening", "night", "today", "tomorrow", "yesterday", "week", "month", "always",
@@ -239,11 +460,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn suggests_english_prefix() {
+    fn autocorrects_im_and_contractions() {
         let engine = DictionaryEngine::new();
-        let res = engine.suggest("hel", "en", 3);
-        assert!(res.iter().any(|w| w == "hello"));
-        assert!(res.iter().any(|w| w == "help"));
+        assert_eq!(engine.auto_correct("im", "en").as_deref(), Some("I'm"));
+        assert_eq!(engine.auto_correct("dont", "en").as_deref(), Some("don't"));
+        assert_eq!(engine.auto_correct("i", "en").as_deref(), Some("I"));
+        assert_eq!(engine.auto_correct("سلاو", "ckb").as_deref(), Some("سڵاو"));
+    }
+
+    #[test]
+    fn suggests_im_as_top_candidate() {
+        let engine = DictionaryEngine::new();
+        let res = engine.suggest("im", "en", 3);
+        assert_eq!(res.first().map(|s| s.as_str()), Some("I'm"));
+        assert!(res.len() >= 2);
+    }
+
+    #[test]
+    fn predicts_next_words() {
+        let engine = DictionaryEngine::new();
+        assert_eq!(engine.next_word("I'm", "en", 3), vec!["good", "here", "not"]);
+        assert_eq!(engine.next_word("سڵاو", "ckb", 3), vec!["چۆنی", "برام", "هاوڕێ"]);
     }
 
     #[test]

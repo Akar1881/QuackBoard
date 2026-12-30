@@ -41,7 +41,10 @@ class QuackBoardImeService : InputMethodService() {
     private var currentLanguage: KeyboardLanguage = KeyboardLanguage.KURDISH_SORANI
     private var currentMode: KeyboardMode = KeyboardMode.ALPHA
     private var activePanel: Panel = Panel.KEYBOARD
-    private val composingWord = StringBuilder()
+
+    // Track last auto-correction so immediate Backspace reverts it (just like Gboard!)
+    private var lastAutoCorrectedOriginal: String? = null
+    private var lastAutoCorrectedReplacement: String? = null
 
     private enum class Panel {
         KEYBOARD, EMOJI, CLIPBOARD, TEXT_EDIT
@@ -122,12 +125,7 @@ class QuackBoardImeService : InputMethodService() {
                     syncToolbarToggles()
                 }
 
-                override fun onCycleTheme() {
-                    val all = KeyboardTheme.ALL
-                    val idx = all.indexOfFirst { it.id == prefs.themeId }.coerceAtLeast(0)
-                    prefs.themeId = all[(idx + 1) % all.size].id
-                    applyThemeEverywhere()
-                }
+                override fun onCycleTheme() = cycleTheme()
 
                 override fun onCycleResize() {
                     val steps = listOf(85, 100, 112, 122)
@@ -137,9 +135,7 @@ class QuackBoardImeService : InputMethodService() {
                     keyboardView.heightPercent = next
                 }
 
-                override fun onUndo() {
-                    performUndo()
-                }
+                override fun onUndo() = performUndo()
 
                 override fun onToggleAutofill() {
                     prefs.autofillEnabled = !prefs.autofillEnabled
@@ -160,9 +156,7 @@ class QuackBoardImeService : InputMethodService() {
                     refreshKeyboardLayout()
                 }
 
-                override fun onSuggestionClicked(word: String) {
-                    acceptSuggestion(word)
-                }
+                override fun onSuggestionClicked(word: String) = acceptSuggestion(word)
 
                 override fun onResetClipboardNow() {
                     clipboardRepo.resetAllManual()
@@ -183,10 +177,26 @@ class QuackBoardImeService : InputMethodService() {
                 override fun onKurdishAltTap() = handleKurdishAltTap()
                 override fun onSymbolsToggle() = handleSymbolsToggle()
                 override fun onGlobeTap() = switchLanguage(currentLanguage.toggle())
-                override fun onGlobeLongPress() = showPanel(Panel.TEXT_EDIT)
                 override fun onEmojiTap() = showPanel(Panel.EMOJI)
                 override fun onCursorMove(delta: Int) = moveCursorHorizontal(delta)
-                override fun onQuickEditMenu() = showPanel(Panel.TEXT_EDIT)
+                override fun onCut() {
+                    currentInputConnection?.performContextMenuAction(android.R.id.cut)
+                }
+                override fun onCopy() {
+                    currentInputConnection?.performContextMenuAction(android.R.id.copy)
+                }
+                override fun onPaste() {
+                    currentInputConnection?.performContextMenuAction(android.R.id.paste)
+                }
+                override fun onSelectAll() {
+                    currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
+                }
+                override fun onSwitchLanguage(lang: KeyboardLanguage) = switchLanguage(lang)
+                override fun onOpenClipboard() {
+                    clipboardPanel.refresh()
+                    showPanel(Panel.CLIPBOARD)
+                }
+                override fun onCycleTheme() = cycleTheme()
                 override fun onHideKeyboard() = requestHideSelf(0)
                 override fun onLanguageSwitch() = switchLanguage(currentLanguage.toggle())
             }
@@ -195,10 +205,7 @@ class QuackBoardImeService : InputMethodService() {
         emojiPanel = EmojiPanelView(this).apply {
             visibility = View.GONE
             listener = object : EmojiPanelView.Listener {
-                override fun onEmojiSelected(emoji: String) {
-                    commitTextWithUndo(emoji)
-                }
-
+                override fun onEmojiSelected(emoji: String) = commitTextWithUndo(emoji)
                 override fun onBackspace() = handleBackspace()
                 override fun onCloseEmoji() = showPanel(Panel.KEYBOARD)
             }
@@ -211,7 +218,6 @@ class QuackBoardImeService : InputMethodService() {
                     commitTextWithUndo(text)
                     showPanel(Panel.KEYBOARD)
                 }
-
                 override fun onCloseClipboard() = showPanel(Panel.KEYBOARD)
             }
         }
@@ -222,29 +228,21 @@ class QuackBoardImeService : InputMethodService() {
                 override fun onCut() {
                     currentInputConnection?.performContextMenuAction(android.R.id.cut)
                 }
-
                 override fun onCopy() {
                     currentInputConnection?.performContextMenuAction(android.R.id.copy)
                 }
-
                 override fun onPaste() {
                     currentInputConnection?.performContextMenuAction(android.R.id.paste)
                 }
-
                 override fun onSelectAll() {
                     currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
                 }
-
                 override fun onMoveCursor(dx: Int, dy: Int) {
                     if (dx != 0) moveCursorHorizontal(dx)
                     if (dy < 0) sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
                     if (dy > 0) sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
                 }
-
-                override fun onSwitchLanguage(lang: KeyboardLanguage) {
-                    switchLanguage(lang)
-                }
-
+                override fun onSwitchLanguage(lang: KeyboardLanguage) = switchLanguage(lang)
                 override fun onClose() = showPanel(Panel.KEYBOARD)
             }
         }
@@ -269,7 +267,7 @@ class QuackBoardImeService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        composingWord.setLength(0)
+        clearLastAutoCorrect()
         clipboardRepo.checkAndApplyPolicy()
         currentLanguage = prefs.activeLanguage
         currentMode = if (currentLanguage == KeyboardLanguage.ENGLISH && prefs.autoCapitalize) {
@@ -281,6 +279,13 @@ class QuackBoardImeService : InputMethodService() {
         showPanel(Panel.KEYBOARD)
         toolbarView.setFeatureMenuOpen(false)
         toolbarView.showQuickToolbar()
+    }
+
+    private fun cycleTheme() {
+        val all = KeyboardTheme.ALL
+        val idx = all.indexOfFirst { it.id == prefs.themeId }.coerceAtLeast(0)
+        prefs.themeId = all[(idx + 1) % all.size].id
+        applyThemeEverywhere()
     }
 
     private fun syncSettingsToViews() {
@@ -345,24 +350,75 @@ class QuackBoardImeService : InputMethodService() {
     private fun switchLanguage(lang: KeyboardLanguage) {
         currentLanguage = lang
         prefs.activeLanguage = lang
-        composingWord.setLength(0)
+        clearLastAutoCorrect()
         currentMode = KeyboardMode.ALPHA
         toolbarView.showQuickToolbar()
         refreshKeyboardLayout()
     }
 
+    /**
+     * Reads the current word directly before the cursor from the InputConnection
+     * so suggestions & auto-fill never get out of sync with the text box.
+     */
+    private fun getCurrentWordBeforeCursor(): String {
+        val before = currentInputConnection?.getTextBeforeCursor(40, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return ""
+        var i = before.length - 1
+        while (i >= 0 && !isWordBoundary(before[i])) {
+            i--
+        }
+        return before.substring(i + 1)
+    }
+
+    private fun isWordBoundary(c: Char): Boolean {
+        return c.isWhitespace() || c == '.' || c == ',' || c == '،' || c == '؟' ||
+            c == '!' || c == '?' || c == ';' || c == ':' || c == '(' || c == ')'
+    }
+
     private fun handleKeyOutput(text: String) {
         val ic = currentInputConnection ?: return
+        val isSeparator = text == " " || text == "." || text == "," || text == "،" ||
+            text == "؟" || text == "!" || text == "?"
 
-        if (text == " " || text == "." || text == "," || text == "،" || text == "؟" || text == "!" || text == "?") {
-            if (composingWord.isNotEmpty()) {
-                NativeEngine.learnWord(composingWord.toString(), currentLanguage.code)
-                composingWord.setLength(0)
+        if (isSeparator) {
+            val typedWord = getCurrentWordBeforeCursor()
+            var finalWord = typedWord
+
+            // Gboard-style Auto-fill / Auto-correct on Space or Punctuation (e.g., `im` -> `I'm`)
+            if (prefs.autofillEnabled && typedWord.isNotEmpty()) {
+                val correction = NativeEngine.autoCorrect(typedWord, currentLanguage.code)
+                if (!correction.isNullOrEmpty() && correction != typedWord) {
+                    ic.deleteSurroundingText(typedWord.length, 0)
+                    ic.commitText(correction, 1)
+                    lastAutoCorrectedOriginal = typedWord
+                    lastAutoCorrectedReplacement = "$correction$text"
+                    finalWord = correction
+                } else {
+                    clearLastAutoCorrect()
+                }
+            } else {
+                clearLastAutoCorrect()
             }
-            commitTextWithUndo(text)
-            toolbarView.showQuickToolbar()
 
-            // Auto-capitalize next English sentence after sentence-ending punctuation
+            if (finalWord.isNotEmpty()) {
+                NativeEngine.learnWord(finalWord, currentLanguage.code)
+            }
+
+            commitTextWithUndo(text)
+
+            // Show Gboard-style next-word suggestions right after Space
+            if (text == " " && prefs.suggestionsEnabled && prefs.autofillEnabled && finalWord.isNotEmpty()) {
+                val nextWords = NativeEngine.nextWord(finalWord, currentLanguage.code, 3)
+                if (nextWords.isNotEmpty()) {
+                    toolbarView.showSuggestions(nextWords, highlightPrimary = false)
+                } else {
+                    toolbarView.showQuickToolbar()
+                }
+            } else {
+                toolbarView.showQuickToolbar()
+            }
+
+            // Auto-capitalize next English sentence
             if (currentLanguage == KeyboardLanguage.ENGLISH && prefs.autoCapitalize &&
                 (text == "." || text == "!" || text == "?") && currentMode == KeyboardMode.ALPHA
             ) {
@@ -372,6 +428,7 @@ class QuackBoardImeService : InputMethodService() {
             return
         }
 
+        clearLastAutoCorrect()
         commitTextWithUndo(text)
 
         if (currentMode == KeyboardMode.SHIFT && currentLanguage == KeyboardLanguage.ENGLISH) {
@@ -380,8 +437,7 @@ class QuackBoardImeService : InputMethodService() {
         }
 
         if (text != "\u200C") {
-            composingWord.append(text)
-            updateSuggestions()
+            updateSuggestionsFromCursor()
         }
     }
 
@@ -397,59 +453,76 @@ class QuackBoardImeService : InputMethodService() {
         val before = ic.getTextBeforeCursor(last.length, 0)?.toString().orEmpty()
         if (before == last) {
             ic.deleteSurroundingText(last.length, 0)
-            if (composingWord.length >= last.length) {
-                composingWord.setLength(composingWord.length - last.length)
-            } else {
-                composingWord.setLength(0)
-            }
-            updateSuggestions()
+            updateSuggestionsFromCursor()
         }
     }
 
-    private fun updateSuggestions() {
-        if (!prefs.suggestionsEnabled || !prefs.autofillEnabled || composingWord.isEmpty()) {
+    private fun updateSuggestionsFromCursor() {
+        if (!prefs.suggestionsEnabled || !prefs.autofillEnabled) {
             toolbarView.showQuickToolbar()
             return
         }
-        val list = NativeEngine.suggest(composingWord.toString(), currentLanguage.code, 3)
+        val currentWord = getCurrentWordBeforeCursor()
+        if (currentWord.isEmpty()) {
+            toolbarView.showQuickToolbar()
+            return
+        }
+        val list = NativeEngine.suggest(currentWord, currentLanguage.code, 3)
         if (list.isEmpty()) {
             toolbarView.showQuickToolbar()
         } else {
-            toolbarView.showSuggestions(list)
+            toolbarView.showSuggestions(list, highlightPrimary = true)
         }
     }
 
     private fun acceptSuggestion(word: String) {
         val ic = currentInputConnection ?: return
-        val deleteLen = composingWord.length
-        if (deleteLen > 0) {
-            ic.deleteSurroundingText(deleteLen, 0)
+        val currentWord = getCurrentWordBeforeCursor()
+        if (currentWord.isNotEmpty()) {
+            ic.deleteSurroundingText(currentWord.length, 0)
         }
-        val toInsert = "$word "
-        commitTextWithUndo(toInsert)
+        commitTextWithUndo("$word ")
         NativeEngine.learnWord(word, currentLanguage.code)
-        composingWord.setLength(0)
-        toolbarView.showQuickToolbar()
+        clearLastAutoCorrect()
+
+        val nextWords = NativeEngine.nextWord(word, currentLanguage.code, 3)
+        if (nextWords.isNotEmpty()) {
+            toolbarView.showSuggestions(nextWords, highlightPrimary = false)
+        } else {
+            toolbarView.showQuickToolbar()
+        }
     }
 
     private fun handleBackspace() {
         val ic = currentInputConnection ?: return
+
+        // Gboard-style revert: if user immediately hits Backspace right after an auto-correction, revert to original!
+        val orig = lastAutoCorrectedOriginal
+        val repl = lastAutoCorrectedReplacement
+        if (orig != null && repl != null) {
+            val before = ic.getTextBeforeCursor(repl.length, 0)?.toString().orEmpty()
+            if (before == repl) {
+                ic.deleteSurroundingText(repl.length, 0)
+                ic.commitText(orig, 1)
+                clearLastAutoCorrect()
+                updateSuggestionsFromCursor()
+                return
+            }
+        }
+        clearLastAutoCorrect()
+
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
         } else {
             ic.deleteSurroundingText(1, 0)
         }
-        if (composingWord.isNotEmpty()) {
-            composingWord.deleteCharAt(composingWord.length - 1)
-            updateSuggestions()
-        } else {
-            toolbarView.showQuickToolbar()
-        }
+        updateSuggestionsFromCursor()
     }
 
     private fun handleDeleteWord() {
         val ic = currentInputConnection ?: return
+        clearLastAutoCorrect()
         val before = ic.getTextBeforeCursor(40, 0)?.toString().orEmpty()
         if (before.isEmpty()) return
         var i = before.length - 1
@@ -459,16 +532,16 @@ class QuackBoardImeService : InputMethodService() {
         if (deleteCount > 0) {
             ic.deleteSurroundingText(deleteCount, 0)
         }
-        composingWord.setLength(0)
         toolbarView.showQuickToolbar()
     }
 
     private fun handleEnter() {
         val ic = currentInputConnection ?: return
-        if (composingWord.isNotEmpty()) {
-            NativeEngine.learnWord(composingWord.toString(), currentLanguage.code)
-            composingWord.setLength(0)
+        val typedWord = getCurrentWordBeforeCursor()
+        if (typedWord.isNotEmpty()) {
+            NativeEngine.learnWord(typedWord, currentLanguage.code)
         }
+        clearLastAutoCorrect()
         toolbarView.showQuickToolbar()
         val actionId = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
         if (actionId != EditorInfo.IME_ACTION_NONE && actionId != EditorInfo.IME_ACTION_UNSPECIFIED) {
@@ -521,5 +594,10 @@ class QuackBoardImeService : InputMethodService() {
         repeat(kotlin.math.abs(delta).coerceAtMost(8)) {
             sendDownUpKeyEvents(keyCode)
         }
+    }
+
+    private fun clearLastAutoCorrect() {
+        lastAutoCorrectedOriginal = null
+        lastAutoCorrectedReplacement = null
     }
 }
