@@ -20,26 +20,29 @@ android {
     }
 
     signingConfigs {
-        create("release") {
+        create("ciKeystore") {
             val ksPath = System.getenv("KEYSTORE_PATH")
             if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
                 storeFile = file(ksPath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "quackboard"
+                storeType = "PKCS12"
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
                 keyAlias = System.getenv("KEY_ALIAS") ?: "quackboard"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: "quackboard"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
             }
         }
     }
 
     buildTypes {
+        val hasCiKeystore = !System.getenv("KEYSTORE_PATH").isNullOrBlank() &&
+            file(System.getenv("KEYSTORE_PATH")).exists()
+
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            val ksPath = System.getenv("KEYSTORE_PATH")
-            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasCiKeystore) {
+                signingConfigs.getByName("ciKeystore")
             } else {
-                signingConfig = signingConfigs.getByName("debug")
+                signingConfigs.getByName("debug")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -49,6 +52,9 @@ android {
         debug {
             applicationIdSuffix = ".beta"
             versionNameSuffix = "-beta"
+            if (hasCiKeystore) {
+                signingConfig = signingConfigs.getByName("ciKeystore")
+            }
         }
     }
 

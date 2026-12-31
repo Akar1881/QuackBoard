@@ -72,7 +72,19 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version_name=$CLEAN_VER" >> "$GITHUB_OUTPUT"
 
+      - name: Decode persistent signing keystore
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/quackboard.p12"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/quackboard.p12" >> "$GITHUB_ENV"
+
       - name: Build Release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease \
             -PVERSION_CODE=${{ github.run_number }} \
