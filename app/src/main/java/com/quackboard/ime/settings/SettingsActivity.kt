@@ -23,6 +23,9 @@ import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.quackboard.ime.NativeEngine
 import com.quackboard.ime.R
@@ -131,6 +134,18 @@ class SettingsActivity : AppCompatActivity() {
 
         scroll.addView(root)
         setContentView(scroll)
+
+        // Android 15 edge-to-edge fix: keep Settings header below status bar & content above nav bar
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(dp(16) + bars.left, dp(16) + bars.top, dp(16) + bars.right, dp(36) + bars.bottom)
+            insets
+        }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+
         syncUiFromPrefs()
 
         if (prefs.autoCheckUpdates) {

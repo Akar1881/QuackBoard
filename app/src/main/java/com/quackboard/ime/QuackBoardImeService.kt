@@ -12,6 +12,10 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.quackboard.ime.clipboard.ClipboardRepository
 import com.quackboard.ime.layout.KeyboardLayouts
 import com.quackboard.ime.model.KeyboardLanguage
@@ -280,6 +284,16 @@ class QuackBoardImeService : InputMethodService() {
         rootContainer.addView(toolbarView)
         rootContainer.addView(oneHandedWrapper)
 
+        // Android 15 (targetSdk 35) edge-to-edge fix: keep keyboard above system navigation bar
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
+            val nav = insets.getInsets(
+                WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(nav.left, 0, nav.right, nav.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(rootContainer)
+
         syncSettingsToViews()
         return rootContainer
     }
@@ -335,6 +349,14 @@ class QuackBoardImeService : InputMethodService() {
         emojiPanel.applyTheme(t)
         clipboardPanel.applyTheme(t)
         textEditPanel.applyTheme(t)
+
+        // Match Android navigation bar color & icon contrast to keyboard theme (like Gboard)
+        window?.window?.let { win ->
+            @Suppress("DEPRECATION")
+            win.navigationBarColor = t.keyboardBg
+            val isLightBg = t.id == KeyboardTheme.GBOARD_LIGHT.id
+            WindowInsetsControllerCompat(win, win.decorView).isAppearanceLightNavigationBars = isLightBg
+        }
     }
 
     private fun applyOneHandedLayout() {
