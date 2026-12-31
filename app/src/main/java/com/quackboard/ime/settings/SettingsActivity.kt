@@ -56,6 +56,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var swSwipeUp: SwitchMaterial
     private lateinit var swBackspaceWord: SwitchMaterial
     private lateinit var swSwipeDown: SwitchMaterial
+    private lateinit var swCapsEnterNewLine: SwitchMaterial
     private lateinit var swNumberRow: SwitchMaterial
     private lateinit var swOneHanded: SwitchMaterial
     private lateinit var swHaptic: SwitchMaterial
@@ -507,6 +508,10 @@ class SettingsActivity : AppCompatActivity() {
             swSwipeDown = addSwitchRow(card, "Swipe Down to Hide", "Quickly dismiss the keyboard with a downward swipe") {
                 prefs.swipeDownHide = it
             }
+            card.addView(makeDivider())
+            swCapsEnterNewLine = addSwitchRow(card, "Caps + Enter Inserts New Line", "When Caps is ON, tapping Enter adds a new line (\\n) instead of Send/Search") {
+                prefs.capsEnterNewLine = it
+            }
         }
     }
 
@@ -672,6 +677,7 @@ class SettingsActivity : AppCompatActivity() {
             swSwipeUp.isChecked = prefs.swipeUpSecondary
             swBackspaceWord.isChecked = prefs.backspaceSwipeDeleteWord
             swSwipeDown.isChecked = prefs.swipeDownHide
+            swCapsEnterNewLine.isChecked = prefs.capsEnterNewLine
             swNumberRow.isChecked = prefs.showNumberRow
             swOneHanded.isChecked = prefs.oneHandedMode
             swHaptic.isChecked = prefs.hapticFeedback

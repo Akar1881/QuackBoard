@@ -94,6 +94,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("backspace_swipe_delete_word", true)
         set(value) = sp.edit().putBoolean("backspace_swipe_delete_word", value).apply()
 
+    var capsEnterNewLine: Boolean
+        get() = sp.getBoolean("caps_enter_new_line", true)
+        set(value) = sp.edit().putBoolean("caps_enter_new_line", value).apply()
+
     var updateChannelBeta: Boolean
         get() = sp.getBoolean("update_channel_beta", appContext.packageName.endsWith(".beta"))
         set(value) = sp.edit().putBoolean("update_channel_beta", value).apply()

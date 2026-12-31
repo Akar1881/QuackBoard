@@ -606,6 +606,16 @@ class QuackBoardImeService : InputMethodService() {
         }
         clearLastAutoCorrect()
         toolbarView.showQuickToolbar()
+
+        // When CAPS is ON (or Kurdish Alt layer is active), Enter inserts a literal new line (\n)
+        // instead of triggering the app's Send / Search / Done action.
+        if (prefs.capsEnterNewLine &&
+            (currentMode == KeyboardMode.CAPS_LOCK || currentMode == KeyboardMode.KURDISH_EXTRA)
+        ) {
+            commitTextWithUndo("\n")
+            return
+        }
+
         val actionId = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
         if (actionId != EditorInfo.IME_ACTION_NONE && actionId != EditorInfo.IME_ACTION_UNSPECIFIED) {
             ic.performEditorAction(actionId)
